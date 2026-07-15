@@ -1,11 +1,32 @@
+# Dependencies
 node_modules/
+
+# Next.js
 .next/
 out/
+next-env.d.ts
+
+# Build artifacts
+*.tsbuildinfo
+
+# Secrets — NEVER commit real values (only .env.example is tracked)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*-sa.json
+service-account*.json
+
+# Databases / local data
+*.db
+*.sqlite
+*.sqlite3
 data/db/
 data/processed/
-.env*.local
+data/raw/
+
+# Logs / test scaffolding
 npm-debug.log*
-*.tsbuildinfo
-next-env.d.ts
 .ca-test.crt
 Dockerfile.test
