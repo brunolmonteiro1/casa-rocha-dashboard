@@ -93,6 +93,7 @@ FORMATO DE SAÍDA: responda APENAS com um objeto JSON válido (sem markdown, sem
 }
 
 Notas sobre os campos contextuais:
+- tipo_de_pregacao: escolha pelo que DOMINA a organização do discurso; "expositiva_*" exige que a exposição sequencial do texto domine; se combina exposição + desenvolvimento teológico extenso + aplicação emergente, use "hibrida".
 - application_mode: identity_being (só identidade/ser) · generic_exhortation (chamado amplo sem passo) · concrete_practice (ação reconhecível) · structured_method (passos/trilha/grupo) · balanced.
 - discourse_mode é diferente de tipo_de_pregacao (é o MODO do discurso).
 - critic_* só se houver crítica religiosa; senão use "nao_identificavel"/"none".

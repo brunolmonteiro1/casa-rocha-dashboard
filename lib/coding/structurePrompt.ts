@@ -306,7 +306,9 @@ export function buildStructurePrompt(sermon: {
 
 REGRAS INEGOCIÁVEIS:
 - analise o sermão REALIZADO, não um esboço presumido;
-- NÃO imponha três pontos, três premissas nem sequência linear: identifique quantas unidades discursivas forem necessárias, na ordem em que ocorrem;
+- NÃO imponha três pontos, três premissas nem sequência linear — descreva a ordem real do discurso;
+- GRANULARIDADE: segmente em MACROUNIDADES discursivas — para uma pregação típica (30–60 min), a faixa normal é 10–20 unidades. Menos de 8 exige justificativa (pregação realmente curta/homogênea); mais de 25 é fragmentação excessiva (subtópicos NÃO viram unidades: descreva-os DENTRO do summary da macrounidade);
+- COBERTURA INTEGRAL é obrigatória: as unidades devem representar a transcrição INTEIRA — começo, meio e fim, incluindo digressões, ilustrações longas e o fechamento. NENHUM bloco extenso pode ficar sem unidade (a cobertura é verificada automaticamente pelos anchors; bloco omitido reprova a etapa);
 - uma pregação pode ser linear, narrativa, circular, recursiva, mosaico teológico, dialógica, contemplativa, associativa ou híbrida — descreva a forma real;
 - NÃO chame automaticamente todo desvio de falha: diferencie digressão integrada (volta e serve à tese) de digressão sem integração;
 - NÃO atribua ação divina invisível nem estado mental do pregador. "Estrutura declarada" exige fala explícita ("preparei três pontos", "meu esboço hoje"); sem isso, use inferência estrutural ("structurally_inferred") ou emergência discursiva ("discourse_emergent"). Espontaneidade só quando o próprio pregador apresenta assim ("explicitly_presented_as_spontaneous", cite a fala em spontaneityEvidence);

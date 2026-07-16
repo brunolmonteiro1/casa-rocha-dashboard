@@ -4,6 +4,7 @@ import Badge from "@/components/Badge";
 import { Card, StatTile } from "@/components/Card";
 import SermonPipelineTabs, { type PipelineTabsData } from "@/components/sermon/SermonPipelineTabs";
 import { deriveAllAxisPanels } from "@/lib/coding/derived-scores";
+import { detectReferencesInText } from "@/lib/biblical-references";
 import { prisma } from "@/lib/db";
 import { SCORE_FIELD_NAMES } from "@/lib/coding/score-fields";
 
@@ -158,6 +159,18 @@ export default async function SermonPage({ params }: { params: Promise<{ id: str
   for (const r of sermon.references) refSummary.set(r.book, (refSummary.get(r.book) ?? 0) + 1);
   const topRefs = [...refSummary.entries()].sort((a, b) => b[1] - a[1]);
 
+  // F (plano v4) — fontes DISTINTAS: detector regex × referências citadas pela
+  // IA (Etapa A). Nunca substituímos um pelo outro; divergência fica visível.
+  let aiOnlyBooks: string[] = [];
+  if (pipelineTabs?.structure) {
+    const units = Array.isArray(pipelineTabs.structure.discourseUnits)
+      ? (pipelineTabs.structure.discourseUnits as { scriptureReferences?: string[] }[])
+      : [];
+    const joined = units.flatMap((u) => u.scriptureReferences ?? []).join(" ; ");
+    const aiBooks = [...new Set(detectReferencesInText(joined).map((r) => r.book))];
+    aiOnlyBooks = aiBooks.filter((b) => !refSummary.has(b));
+  }
+
   const THEME_LABELS: Record<string, string> = {
     cruz_soteriologia: "Cruz / Soteriologia",
     cristologia_trindade: "Cristologia / Trindade",
@@ -225,6 +238,14 @@ export default async function SermonPage({ params }: { params: Promise<{ id: str
                 </li>
               ))}
             </ul>
+          )}
+          {aiOnlyBooks.length > 0 && (
+            <p className="mt-2 text-[11px] text-amber-800 border-t border-hairline pt-2">
+              ⚠ Divergência entre fontes: a análise por IA (Etapa A) citou também{" "}
+              <strong>{aiOnlyBooks.join(", ")}</strong>, não captado(s) pelo detector determinístico
+              (referência sem capítulo, número falado fora do padrão ou erro de transcrição).
+              As duas fontes são independentes — nenhuma substitui a outra; confira na transcrição.
+            </p>
           )}
         </Card>
         <Card title="Densidade lexical por tema (por 10.000 palavras)" footnote="Frequência de vocabulário — não é score teológico.">

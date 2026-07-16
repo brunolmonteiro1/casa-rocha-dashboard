@@ -92,7 +92,7 @@ export const RUBRIC: Record<string, string> = {
   practicalActivationScore:
     "Ativação prática: chamado CONCRETO e realizável ('procure alguém para discipular esta semana', 'sirva em X'). Exortação genérica ('vivam o evangelho') = 1-2. 4-5 exige chamado específico.",
   sendingHealedScore:
-    "Envio dos curados: o acolhido é convocado a servir/ir. 1-2: menção. 3: envio ensinado como identidade. 4-5: envio concreto estrutura a conclusão.",
+    "Envio dos curados: o acolhido é convocado a servir/ir. 1: menção isolada de passagem. 2-3: restauração que DESEMBOCA em cuidado/serviço/envio narrativo (ex.: restaurado → 'apascenta as ovelhas' → cuidar de alguém), mesmo sem programa estruturado. 4-5: envio concreto estrutura a conclusão. Não exija programa missionário para pontuar 2-3.",
   coresponsibilityScore:
     "Corresponsabilidade: o membro como responsável pela vida/missão da comunidade (não consumidor). 4-5: responsabilidade mútua ensinada com peso.",
   passivityRiskScore:
@@ -111,7 +111,7 @@ export const RUBRIC: Record<string, string> = {
   biblicalGroundingOfCritiqueScore:
     "A crítica é ANCORADA no texto bíblico (Jesus e fariseus, mercadores no templo, Mamon) ou é opinião/ironia sem base? 4-5: crítica claramente derivada da Escritura exposta. 0-2: crítica sem fundamentação bíblica no texto.",
   reconstructionAfterCritiqueScore:
-    "Depois de criticar, a mensagem RECONSTRÓI (aponta o caminho positivo: cruz, graça, comunidade, serviço)? 4-5: reconstrução clara e desenvolvida. 0-2: permanece na denúncia.",
+    "Mede EXCLUSIVAMENTE a reconstrução conectada à crítica religiosa identificada: depois de criticar, a mensagem retoma o alvo criticado e aponta a alternativa positiva? 4-5: reconstrução explícita e desenvolvida EM RESPOSTA à crítica. 0-2: permanece na denúncia. null: sem episódio crítico suficiente para avaliar. Reconstrução cristã GERAL (sem conexão com a crítica) NÃO pontua aqui — pertence a discipleshipReconstructionScore.",
   activationAfterCritiqueScore:
     "Depois de criticar/reconstruir, há CHAMADO PRÁTICO à ação (servir, discipular, participar)? 4-5: convocação concreta. 0-2: sem ativação.",
   politicalIdolatryCritiqueScore:

@@ -269,7 +269,17 @@ export default function SermonPipelineTabs({ data }: { data: PipelineTabsData })
             <Field label="Com quem"><List items={arr(data.formation.communityImplications)} /></Field>
             <Field label="Para onde ser enviado"><List items={arr(data.formation.missionImplications)} /></Field>
             <Field label="Esperança apresentada"><List items={arr(data.formation.hopePresented)} /></Field>
-            <Field label="Modo formativo dominante">{str(data.formation.dominantFormationMode)}</Field>
+            <Field label="Modo formativo dominante (eixo do CONTEÚDO: crer/sentir/fazer/método/comunidade/missão)">
+              {str(data.formation.dominantFormationMode)}
+            </Field>
+            <Field label="Modo de aplicação (ser × fazer — dimensão DIFERENTE do modo formativo)">
+              {str(cat.application_mode) || str(cat.ontological_vs_pragmatic) || "—"}
+            </Field>
+            <p className="sm:col-span-2 text-[11px] text-muted">
+              Os dois campos medem dimensões distintas e podem divergir sem contradição: uma pregação pode
+              aplicar pela identidade (ser/ontológica) e ainda assim ter a ortopraxia como eixo dominante do
+              conteúdo — resposta convocada ortoprática com método pouco sistematizado.
+            </p>
             {data.gapAnalysis && (
               <div className="sm:col-span-2 border-t border-hairline pt-2">
                 <Field label="Não desenvolvido nesta pregação (não é falha)"><List items={arr(data.gapAnalysis.notDevelopedInThisSermon)} /></Field>

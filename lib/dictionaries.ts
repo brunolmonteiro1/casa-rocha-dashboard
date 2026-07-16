@@ -41,6 +41,13 @@ export const DICTIONARIES: ThemeDictionary[] = [
       "recebe a vitória", "toma posse", "tá amarrado",
       // ideologias de poder
       "idolatria política",
+      // F (plano v4) — vocabulário real do pregador que o dicionário não cobria
+      // (alinhado à taxonomia da IA: hipocrisia_religiosa, moralismo). O matcher
+      // casa por prefixo, então "hipocrisia" cobre "hipocrisias"; "moralista"
+      // cobre "moralistas".
+      "hipocrisia", "hipócrita", "moralismo", "moralista",
+      "religião podre", "religiosidade vazia", "religião de aparência",
+      "aparência religiosa", "religião de fachada",
     ],
   },
   {

@@ -181,9 +181,15 @@ ${familyScales()}
 
 REGRAS DE APLICABILIDADE CONDICIONAL (crítica religiosa contextual):
 - se "contextualCritiqueIntensityScore" = 0: use null em biblicalGroundingOfCritiqueScore, reconstructionAfterCritiqueScore e activationAfterCritiqueScore; critic_target e critic_tone = "nao_identificavel"; healthy_or_demobilizing_critique = "not_identifiable";
-- se intensidade 1–2 (crítica pontual): reconstructionAfterCritiqueScore deve ser null ou baixo, salvo desenvolvimento explícito; não classifique fortemente como saudável/desmobilizadora;
+- se intensidade 1–2 (crítica pontual): reconstructionAfterCritiqueScore = null, SALVO se a reconstrução retomar EXPLICITAMENTE o alvo criticado (a conexão deve ser citável); não classifique fortemente como saudável/desmobilizadora;
 - se intensidade ≥3: avalie alvo, tom, fundamentação, reconstrução, ativação e saúde da crítica normalmente.
-- DISTINÇÃO: "discipleshipReconstructionScore" mede a construção positiva de identidade/maturidade/comunidade na pregação COMO UM TODO; "reconstructionAfterCritiqueScore" mede APENAS a reconstrução que responde a uma crítica religiosa relevante. Uma pregação pode ter alta reconstrução discipular e reconstrução pós-crítica null.
+- DISTINÇÃO: "discipleshipReconstructionScore" mede a construção positiva de identidade/maturidade/comunidade na pregação COMO UM TODO; "reconstructionAfterCritiqueScore" mede EXCLUSIVAMENTE a reconstrução EXPLICITAMENTE conectada à crítica religiosa identificada (nomeia/retoma o que foi criticado e aponta a alternativa). Reconstrução cristã geral NUNCA pontua aqui — pertence ao discipular. Uma pregação pode ter reconstrução discipular 4 e reconstrução pós-crítica null/2.
+
+CRITÉRIOS DE "tipo_de_pregacao" (escolha pelo que DOMINA a organização do discurso):
+- "expositiva_sequencial"/"expositiva_isolada": a exposição SEQUENCIAL do texto bíblico domina a organização — o sermão caminha versículo a versículo/bloco a bloco;
+- "tematica_biblica": uma tese/tema organiza o discurso e os textos gravitam ao redor dela;
+- "doutrinaria": o desenvolvimento de uma doutrina domina, com textos em função dela;
+- "hibrida": combina exposição + desenvolvimento teológico extenso + aplicação pastoral emergente sem que UM modo domine — na dúvida entre expositiva e temática/doutrinária, use "hibrida" (não force "expositiva_isolada" só porque há um texto-base).
 
 ${baselinePromptSection()}
 
@@ -196,9 +202,13 @@ CALIBRAÇÃO ANTIVIÉS (evite subpontuar o que é REAL mas disperso/não-sistem�
 - DISPERSO ≠ AUSENTE. Um tema desenvolvido em VÁRIOS pontos da pregação, mesmo sem ser central nem sistematizado, é presença 3 (desenvolvido) — NÃO 1. Reserve 1 para menção única de passagem e 0 para ausência real. Ex.: se o Espírito Santo aparece repetidamente como agente da santificação (carne × Espírito, dependência diária, força do Espírito), pneumatologia é ≥3, ainda que não haja exposição sistemática da pessoa do Espírito.
 - Separe CENTRALIDADE de PRESENÇA: não ser o tema governante não rebaixa para 1. Um bloco desenvolvido no fechamento (ex.: igreja como comunidade de crucificados, cuidado mútuo, não condenar quem tropeça) é eclesiologia/mutualidade ≥3, mesmo que a mensagem não seja "sobre a igreja".
 - APLICABILIDADE (practicalMethodScore, practicalActivationScore etc.): distinga "método sistemático" de "práticas concretas dispersas". Ações reconhecíveis e datáveis (ajoelhar, orar, estudar a Palavra, confessar ao cônjuge, pedir perdão aos filhos, cuidar de alguém) SEM trilha organizada = 3 (direção reconhecível) ou 4 (prática concreta), NUNCA 1. Reserve 1–2 para princípio abstrato/exortação genérica sem ação reconhecível.
+- REPETIÇÃO NOMINAL ≠ DESENVOLVIMENTO: contar menções não basta para subir score; mas presença SUBSTANTIVA distribuída (o tema volta com conteúdo novo) justifica 3 mesmo sem sistematização. Não central ≠ ausente.
+- Os exemplos deste prompt são ILUSTRATIVOS: nunca presuma que ocorrem na pregação analisada — verifique na transcrição.
 - Considere a pregação INTEIRA, incluindo o fechamento e os movimentos aparentemente espontâneos: um bloco emergente (ex.: restauração de Pedro → cuidado das ovelhas) pode acrescentar envio, graça ao fracassado e cuidado pastoral que mudam scores de envio/missão/acolhimento. Não conclua "pouca prática/pouco envio" sem checar o final.
 
 LACUNA FORMATIVA (regras §13 — "não desenvolvido" NÃO significa "falha"):
+- ANTES de apontar qualquer lacuna, liste mentalmente as práticas e elementos concretos PRESENTES na mensagem; diferencie: ausente × disperso × presente-mas-não-sistematizado × sistematizado — só "ausente" é lacuna real;
+- nenhuma pregação precisa tratar todos os temas: tema não pertinente à mensagem NÃO é deficiência dela;
 - NUNCA escreva "não há caminho prático" / "sem método concreto" quando existem práticas concretas dispersas na mensagem. A formulação correta é "há práticas concretas (…), mas não organizadas como trilha sistemática" — distinga ausência de prática de ausência de SISTEMATIZAÇÃO;
 - "notDevelopedInThisSermon": temas relevantes simplesmente não desenvolvidos NESTA mensagem (registro neutro de cobertura);
 - "formativeComplement.status": use "expected_but_not_developed" SOMENTE quando a própria pregação criar a expectativa (ex.: anuncia aplicação prática e não entrega); "strong_identity_weak_practice"/"strong_doctrine_weak_method" quando o contraste for interno à mensagem; senão "not_applicable" ou "optional_complement";
@@ -225,7 +235,7 @@ FORMATO DE SAÍDA: responda APENAS com um objeto JSON válido (sem markdown), co
   "possivel_lacuna_formativa": "redigida como hipótese, nunca acusação" | null,
   "comentario_analitico": "…" | null,
   "confianca": "alta|media|baixa",
-  "scores": { "<campo>": 0-5 | null, … (todos os campos do catálogo, respeitando a família) },
+  "scores": { "<campo>": 0-5 | null, … (TODOS os campos do catálogo, respeitando a família — NUNCA omita uma chave: campo não avaliável recebe null EXPLÍCITO; ausência de chave invalida a resposta) },
   "formation": {
     "beliefsFormed": ["o que crer"], "identityFormed": ["quem ser"], "affectionsFormed": ["o que amar"],
     "practicesCalledFor": ["o que fazer"], "methodsOffered": ["como fazer"],
