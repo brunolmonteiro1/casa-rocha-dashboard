@@ -6,7 +6,7 @@
 // localização de evidências e persistência ficam em lib/coding/pipeline.ts.
 import { prisma } from "../db";
 import { getModelPreference } from "./model-preference";
-import { advanceRun, getRunSnapshot, startRun } from "./pipeline";
+import { advanceRun, getRunSnapshot, startRun, type StageModelConfig } from "./pipeline";
 
 const DEFAULT_MODEL = "anthropic/claude-sonnet-4.5";
 const MAX_ATTEMPTS = 3;
@@ -26,15 +26,37 @@ export interface QueueCounts {
 }
 
 // ── Enfileirar ───────────────────────────────────────────────────────────────
-export async function enqueueSermons(sermonIds: string[], model?: string): Promise<number> {
+// stageModels: modelo por etapa (Bloco C) — persiste no job e vai para o run.
+// force: reenfileira até jobs 'done' (recodificação seletiva) — cria run novo;
+// o anterior vira superseded, nada é apagado.
+export async function enqueueSermons(
+  sermonIds: string[],
+  model?: string,
+  opts?: { stageModels?: Partial<Record<string, string>>; force?: boolean }
+): Promise<number> {
+  const modelConfigJson =
+    opts?.stageModels && Object.keys(opts.stageModels).length > 0
+      ? JSON.stringify({ default: model ?? null, ...opts.stageModels })
+      : null;
   let n = 0;
   for (const sermonId of sermonIds) {
     const existing = await prisma.codingJob.findUnique({ where: { sermonId }, select: { status: true } });
-    if (existing && (existing.status === "running" || existing.status === "done")) continue;
+    if (existing && existing.status === "running") continue;
+    if (existing && existing.status === "done" && !opts?.force) continue;
+    const reenqueueDone = existing?.status === "done";
     await prisma.codingJob.upsert({
       where: { sermonId },
-      create: { sermonId, status: "queued", model: model ?? null },
-      update: { status: "queued", model: model ?? undefined, lockedAt: null, nextAttemptAt: null, lastError: null },
+      create: { sermonId, status: "queued", model: model ?? null, modelConfigJson },
+      update: {
+        status: "queued",
+        model: model ?? undefined,
+        modelConfigJson: modelConfigJson ?? undefined,
+        lockedAt: null,
+        nextAttemptAt: null,
+        lastError: null,
+        // Recodificação: o run antigo permanece no histórico; o job aponta para um novo.
+        ...(reenqueueDone ? { analysisRunId: null, attempts: 0 } : {}),
+      },
     });
     n++;
   }
@@ -65,13 +87,13 @@ export async function pendingSermonIds(limit?: number): Promise<string[]> {
 }
 
 // ── Claim atômico ────────────────────────────────────────────────────────────
-async function claimNext(): Promise<{ id: string; sermonId: string; model: string | null; analysisRunId: string | null; attempts: number } | null> {
+async function claimNext(): Promise<{ id: string; sermonId: string; model: string | null; modelConfigJson: string | null; analysisRunId: string | null; attempts: number } | null> {
   return prisma.$transaction(async (tx) => {
     const now = new Date();
     const next = await tx.codingJob.findFirst({
       where: { status: "queued", OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] },
       orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
-      select: { id: true, sermonId: true, model: true, analysisRunId: true, attempts: true },
+      select: { id: true, sermonId: true, model: true, modelConfigJson: true, analysisRunId: true, attempts: true },
     });
     if (!next) return null;
     await tx.codingJob.update({ where: { id: next.id }, data: { status: "running", lockedAt: now } });
@@ -91,8 +113,19 @@ async function lastFailureKind(runId: string): Promise<{ transient: boolean; det
 }
 
 // ── Processa um job até done / falha ────────────────────────────────────────
-async function processJob(job: { id: string; sermonId: string; model: string | null; analysisRunId: string | null; attempts: number }) {
+async function processJob(job: { id: string; sermonId: string; model: string | null; modelConfigJson: string | null; analysisRunId: string | null; attempts: number }) {
   const model = job.model || (await getModelPreference("coding")) || DEFAULT_MODEL;
+  // Config por etapa (Bloco C): quando presente, cada etapa resolve seu modelo
+  // pelo run — o worker NÃO força um modelo único via override.
+  let stageConfig: StageModelConfig | null = null;
+  if (job.modelConfigJson) {
+    try {
+      const parsed = JSON.parse(job.modelConfigJson) as Partial<StageModelConfig>;
+      stageConfig = { ...parsed, default: parsed.default || model };
+    } catch {
+      stageConfig = null;
+    }
+  }
 
   // Retoma o run existente se ainda não terminou; senão cria um novo.
   let runId = job.analysisRunId ?? undefined;
@@ -101,7 +134,7 @@ async function processJob(job: { id: string; sermonId: string; model: string | n
     if (!snap.ok || snap.status === "completed" || snap.status === "superseded") runId = undefined;
   }
   if (!runId) {
-    const started = await startRun(job.sermonId, model, "worker");
+    const started = await startRun(job.sermonId, stageConfig ?? model, "worker");
     if (!started.ok) {
       await prisma.codingJob.update({ where: { id: job.id }, data: { status: "needs_review", lastError: started.error } });
       return;
@@ -110,11 +143,13 @@ async function processJob(job: { id: string; sermonId: string; model: string | n
     await prisma.codingJob.update({ where: { id: job.id }, data: { analysisRunId: runId } });
   }
 
-  // Dirige o pipeline uma etapa por vez até done/falha.
+  // Dirige o pipeline uma etapa por vez até done/falha. Sem override de modelo:
+  // cada etapa resolve o seu pela config persistida no run.
+  const override = stageConfig ? undefined : model;
   let guard = 0;
-  let step = await advanceRun(runId, model);
+  let step = await advanceRun(runId, override);
   while (step.ok && !step.done && guard++ < 8) {
-    step = await advanceRun(runId, model);
+    step = await advanceRun(runId, override);
   }
 
   if (step.ok && step.done) {
@@ -219,11 +254,28 @@ export async function queueSnapshot() {
 
   const totalCost = await prisma.analysisRun.aggregate({ _sum: { totalCostUsd: true }, where: { isCurrent: true } });
 
+  // Jobs parados aguardando decisão humana (gap de evidência, falha metodológica):
+  // sem esta lista eles ficavam invisíveis — a fila de revisão humana só mostra
+  // pregações já projetadas (ai_coded), e um run parado na Etapa D nunca projeta.
+  const stuck = await prisma.codingJob.findMany({
+    where: { status: { in: ["needs_review", "failed"] } },
+    orderBy: { updatedAt: "desc" },
+    take: 20,
+    select: { sermonId: true, status: true, lastError: true, model: true, sermon: { select: { title: true } } },
+  });
+
   return {
     ok: true,
     counts,
     processing: isWorkerRunning(),
     current,
     totalCostUsd: totalCost._sum.totalCostUsd ?? 0,
+    attention: stuck.map((j) => ({
+      sermonId: j.sermonId,
+      title: j.sermon.title,
+      status: j.status,
+      model: j.model,
+      lastError: j.lastError,
+    })),
   };
 }

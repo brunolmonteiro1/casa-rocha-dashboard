@@ -12,11 +12,15 @@ export const maxDuration = 60;
 //   GET                        → snapshot da fila (contagens + job corrente)
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
-  const { sermonIds, all, limit, model } = body as {
+  const { sermonIds, all, limit, model, stageModels, force } = body as {
     sermonIds?: string[];
     all?: boolean;
     limit?: number;
     model?: string;
+    // Bloco C: modelo por etapa { structure?, interpretation?, formative?, evidence?, audit? }
+    stageModels?: Partial<Record<string, string>>;
+    // Recodificação seletiva: reenfileira jobs 'done' (run novo; histórico preservado)
+    force?: boolean;
   };
   if (model) await setModelPreference("coding", model);
 
@@ -26,7 +30,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "nenhuma pregação para enfileirar" }, { status: 400 });
   }
 
-  const enqueued = await enqueueSermons(ids, model);
+  const enqueued = await enqueueSermons(ids, model, { stageModels, force });
   startWorker();
   const snap = await queueSnapshot();
   return NextResponse.json({ ...snap, enqueued });

@@ -478,6 +478,7 @@ model CodingJob {
   sermonId      String    @unique
   status        String    @default("queued") // queued | running | done | needs_review | failed
   model         String?
+  modelConfigJson String? // config por etapa (StageModelConfig) — Bloco C do plano v4
   analysisRunId String?   // run em andamento (para retomar em vez de recriar)
   attempts      Int       @default(0)
   lockedAt      DateTime?

@@ -40,6 +40,7 @@ interface QueueSnap {
   processing: boolean;
   current: { title: string; stagesDone: number; currentStage: string | null; costUsd: number | null } | null;
   totalCostUsd: number;
+  attention?: { sermonId: string; title: string; status: string; model: string | null; lastError: string | null }[];
 }
 
 export default function CodingPage() {
@@ -54,6 +55,8 @@ export default function CodingPage() {
   const [stageMsg, setStageMsg] = useState("");
   const [queue, setQueue] = useState<QueueSnap | null>(null);
   const [enqueuing, setEnqueuing] = useState(false);
+  // Bloco C — modelo por etapa (vazio = usa o modelo principal em tudo)
+  const [stageModels, setStageModels] = useState<Record<string, string>>({});
   const stopRef = useRef(false);
 
   const STAGE_LABEL: Record<string, string> = {
@@ -118,10 +121,16 @@ export default function CodingPage() {
     if (!model || enqueuing) return;
     setEnqueuing(true);
     try {
+      const activeStageModels = Object.fromEntries(Object.entries(stageModels).filter(([, v]) => v));
+      const stagePayload = Object.keys(activeStageModels).length > 0 ? { stageModels: activeStageModels } : {};
       const res = await fetch("/api/coding/queue", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(all ? { all: true, model } : { all: true, limit: batch === -1 ? undefined : batch, model }),
+        body: JSON.stringify(
+          all
+            ? { all: true, model, ...stagePayload }
+            : { all: true, limit: batch === -1 ? undefined : batch, model, ...stagePayload }
+        ),
       });
       const data = await res.json();
       setQueue(data);
@@ -372,9 +381,40 @@ export default function CodingPage() {
           <input type="checkbox" checked={usePipeline} onChange={(e) => setUsePipeline(e.target.checked)} disabled={running} />
           <span>
             Pipeline multi-etapas (v3) — recomendado
-            <span className="text-[11px] text-muted"> · reconstrói estrutura → interpreta → pontua → extrai evidência literal → audita (5 chamadas/pregação, ~US$0,45)</span>
+            <span className="text-[11px] text-muted"> · reconstrói estrutura → interpreta → pontua → extrai evidência literal → audita (5–7 chamadas/pregação; o custo real por pregação aparece na fila e no histórico)</span>
           </span>
         </label>
+
+        <details className="rounded-lg border border-hairline bg-background p-3">
+          <summary className="cursor-pointer text-sm text-secondary">
+            Modelo por etapa (avançado) — usar modelos diferentes em cada etapa do pipeline
+          </summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {(
+              [
+                ["structure", "A · Estrutura"],
+                ["interpretation", "B · Interpretação"],
+                ["formative", "C · Formação/scores"],
+                ["evidence", "D · Evidências"],
+                ["audit", "E · Auditoria"],
+              ] as const
+            ).map(([stage, label]) => (
+              <label key={stage} className="text-sm">
+                <span className="block text-xs text-muted mb-1">{label}</span>
+                <ModelSelector
+                  value={stageModels[stage] ?? ""}
+                  onChange={(v) => setStageModels((s) => ({ ...s, [stage]: v }))}
+                  preferredTag="recomendado_para_codificacao"
+                  disabled={running}
+                />
+              </label>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-muted">
+            Vazio = usa o modelo principal. Ideia típica: modelo mais capaz em A–C (estrutura, interpretação,
+            scores) e modelo econômico em D–E (evidências, auditoria). A escolha fica registrada no run.
+          </p>
+        </details>
         <p className="text-[11px] text-muted">
           Modelos mais fortes tendem a interpretar melhor contexto, tom, ironia, fundamentação bíblica e
           linha argumentativa. Modelos econômicos servem para triagem, mas exigem revisão humana mais cuidadosa.
@@ -395,6 +435,14 @@ export default function CodingPage() {
             </h2>
             {queue.totalCostUsd > 0 && <span className="text-xs text-muted">custo acumulado ~US${queue.totalCostUsd.toFixed(2)}</span>}
           </div>
+          {queue.counts.queued + queue.counts.running > 0 && (
+            <p className="text-[11px] text-muted">
+              Concorrência 1 (uma pregação por vez) · ~3–8 min por pregação · estimativa para as{" "}
+              {queue.counts.queued + queue.counts.running} restantes: ~
+              {Math.round(((queue.counts.queued + queue.counts.running) * 5) / 60) || "<1"}h
+              {" "}({(queue.counts.queued + queue.counts.running) * 5} min no ritmo médio).
+            </p>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-sm">
             {(
               [
@@ -428,6 +476,42 @@ export default function CodingPage() {
             <p className="text-xs text-muted">Aguardando o worker pegar o próximo item…</p>
           ) : (
             <p className="text-xs text-muted">Fila ociosa.</p>
+          )}
+          {(queue.attention?.length ?? 0) > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
+              <p className="text-xs font-medium text-amber-900">
+                Paradas aguardando decisão ({queue.attention!.length}) — o pipeline interrompeu por regra
+                metodológica (ex.: score alto sem evidência localizável) ou falha:
+              </p>
+              <ul className="space-y-1.5">
+                {queue.attention!.map((a) => (
+                  <li key={a.sermonId} className="text-xs flex flex-wrap items-center gap-2">
+                    <a href={`/sermons/${a.sermonId}`} className="font-medium underline">{a.title}</a>
+                    {a.model && <span className="font-mono text-muted">{a.model}</span>}
+                    <span className="text-amber-800 basis-full sm:basis-auto sm:flex-1">{a.lastError ?? a.status}</span>
+                    <button
+                      onClick={async () => {
+                        await fetch("/api/coding/queue", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ sermonIds: [a.sermonId], model: model || undefined }),
+                        });
+                        refreshQueue();
+                      }}
+                      className="rounded border border-amber-300 px-2 py-0.5"
+                      title="Reenfileira: retoma o run da etapa em que parou (ou cria um novo)"
+                    >
+                      re-enviar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[11px] text-amber-800">
+                “Lacuna de evidência” significa que o modelo deu score alto mas não citou prova literal
+                localizável — reenviar tenta de novo; recodificar com um modelo mais capaz costuma resolver;
+                ou revise/ajuste manualmente na página da pregação.
+              </p>
+            </div>
           )}
           <p className="text-[11px] text-muted">
             Você pode fechar esta página — o processamento continua no servidor. Itens marcados{" "}

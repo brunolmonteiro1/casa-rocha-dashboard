@@ -4,12 +4,16 @@ import { batchFields, buildEvidencePrompt, EVIDENCE_BATCH_SIZE, parseEvidenceRes
 // Etapa D — extração direcionada (§7): lotes, schema e regras do prompt.
 
 describe("batchFields", () => {
-  it("divide em lotes de no máximo 8", () => {
-    const fields = Array.from({ length: 19 }, (_, i) => i);
+  it("divide em lotes de no máximo EVIDENCE_BATCH_SIZE (H4: 1 chamada quando couber)", () => {
+    // Cabe em 1 lote → 1 chamada (não reenvia a transcrição à toa)
+    const fits = Array.from({ length: EVIDENCE_BATCH_SIZE }, (_, i) => i);
+    expect(batchFields(fits)).toHaveLength(1);
+    // Excede em 3 → 2 lotes, o último com o resto
+    const fields = Array.from({ length: EVIDENCE_BATCH_SIZE + 3 }, (_, i) => i);
     const batches = batchFields(fields);
-    expect(batches).toHaveLength(3);
+    expect(batches).toHaveLength(2);
     expect(batches[0]).toHaveLength(EVIDENCE_BATCH_SIZE);
-    expect(batches[2]).toHaveLength(3);
+    expect(batches[1]).toHaveLength(3);
   });
 
   it("lista vazia → nenhum lote (nenhuma chamada de IA)", () => {

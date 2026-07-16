@@ -14,7 +14,9 @@ export interface FieldNeedingEvidence {
   rubricHint?: string;
 }
 
-export const EVIDENCE_BATCH_SIZE = 8;
+// H4 — meta: UMA chamada quando couber (a transcrição inteira é reenviada por
+// lote; cada lote extra custa uma cópia dela). Máximo normal: 2 lotes.
+export const EVIDENCE_BATCH_SIZE = 16;
 
 export function batchFields<T>(fields: T[], size = EVIDENCE_BATCH_SIZE): T[][] {
   const batches: T[][] = [];

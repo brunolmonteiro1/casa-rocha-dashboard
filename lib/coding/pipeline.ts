@@ -84,6 +84,17 @@ export interface RunResult {
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
+// H2 — budget de saída por etapa. Generoso o bastante para nunca truncar uma
+// resposta legítima; limita saída descontrolada (custo). Estrutura é a maior
+// (10–20 macrounidades com resumos); auditoria é a menor (só problemas).
+const STAGE_MAX_TOKENS: Record<PipelineStage, number> = {
+  structure: 16_000,
+  interpretation: 12_000,
+  formative: 12_000,
+  evidence: 6_000,
+  audit: 4_000,
+};
+
 type Usage = { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost?: number } | undefined;
 
 // Acumula tokens/custo da etapa nos totais do run (Entregável 7).
@@ -126,10 +137,27 @@ async function recordStageAttempt(opts: {
   return attempt.id;
 }
 
+// ── Configuração de modelo por etapa (Bloco C do plano v4) ──────────────────
+// Cada etapa pode usar um modelo diferente (ex.: barato em evidência/auditoria).
+// Persistida em AnalysisRun.modelConfigurationJson; "default" cobre as etapas
+// sem valor específico.
+export type StageModelConfig = { default: string } & Partial<Record<PipelineStage, string>>;
+
+const FALLBACK_MODEL = "anthropic/claude-sonnet-4.5";
+
+export function modelForStage(modelConfigurationJson: string | null, stage: PipelineStage): string {
+  try {
+    const cfg = JSON.parse(modelConfigurationJson ?? "{}") as StageModelConfig;
+    return cfg[stage] ?? cfg.default ?? FALLBACK_MODEL;
+  } catch {
+    return FALLBACK_MODEL;
+  }
+}
+
 // ── Criação do run ───────────────────────────────────────────────────────────
 export async function startRun(
   sermonId: string,
-  model: string,
+  model: string | StageModelConfig,
   requestedBy?: string
 ): Promise<{ ok: true; runId: string } | { ok: false; error: string }> {
   const sermon = await prisma.sermon.findUnique({
@@ -147,7 +175,7 @@ export async function startRun(
       currentStage: "structure",
       isCurrent: false, // vira true (e o anterior superseded) só quando completar
       requestedBy: requestedBy ?? null,
-      modelConfigurationJson: JSON.stringify({ default: model }),
+      modelConfigurationJson: JSON.stringify(typeof model === "string" ? { default: model } : model),
       pipelineVersion: PIPELINE_VERSION,
       structurePromptVersion: STRUCTURE_PROMPT_VERSION,
       interpretationPromptVersion: INTERPRETATION_PROMPT_VERSION,
@@ -176,13 +204,13 @@ export async function runStructureStage(runId: string, modelOverride?: string): 
   if (!run) return { ok: false, runId, stage: "structure", error: "run não encontrado" };
   if (run.structure) return { ok: true, runId, stage: "structure", skipped: true };
 
-  const model = modelOverride ?? defaultModel(run.modelConfigurationJson);
+  const model = modelOverride ?? modelForStage(run.modelConfigurationJson, "structure");
   const startedAt = Date.now();
   const { system, user, version } = buildStructurePrompt(run.sermon);
 
   let raw;
   try {
-    raw = await chatCompletion({ model, system, user });
+    raw = await chatCompletion({ model, system, user, maxTokens: STAGE_MAX_TOKENS.structure });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await recordStageAttempt({
@@ -349,14 +377,6 @@ export async function runStructureStage(runId: string, modelOverride?: string): 
   return { ok: true, runId, stage: "structure", attemptId };
 }
 
-function defaultModel(modelConfigurationJson: string | null): string {
-  try {
-    const cfg = JSON.parse(modelConfigurationJson ?? "{}");
-    return cfg.default ?? "anthropic/claude-sonnet-4.5";
-  } catch {
-    return "anthropic/claude-sonnet-4.5";
-  }
-}
 
 // Helper genérico: chamada de IA de uma etapa com falhas registradas
 // (CodingAttempt imutável) e run marcado como failed — reduz boilerplate.
@@ -374,7 +394,12 @@ async function stageCall(opts: {
 > {
   let raw;
   try {
-    raw = await chatCompletion({ model: opts.model, system: opts.system, user: opts.user });
+    raw = await chatCompletion({
+      model: opts.model,
+      system: opts.system,
+      user: opts.user,
+      maxTokens: STAGE_MAX_TOKENS[opts.stage],
+    });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await recordStageAttempt({
@@ -444,7 +469,7 @@ export async function runInterpretationStage(runId: string, modelOverride?: stri
   if (run.interpretation) return { ok: true, runId, stage: "interpretation", skipped: true };
   if (!run.structure) return { ok: false, runId, stage: "interpretation", error: "estrutura ausente — execute a Etapa A primeiro" };
 
-  const model = modelOverride ?? defaultModel(run.modelConfigurationJson);
+  const model = modelOverride ?? modelForStage(run.modelConfigurationJson, "interpretation");
   const startedAt = Date.now();
   const structure = JSON.parse(run.structure.structureJson) as StructureResponse;
   const { system, user, version } = buildInterpretationPrompt({
@@ -535,7 +560,7 @@ export async function runFormativeStage(runId: string, modelOverride?: string): 
     return { ok: false, runId, stage: "formative", error: "etapas A/B ausentes — execute-as primeiro" };
   }
 
-  const model = modelOverride ?? defaultModel(run.modelConfigurationJson);
+  const model = modelOverride ?? modelForStage(run.modelConfigurationJson, "formative");
   const startedAt = Date.now();
   const structure = JSON.parse(run.structure.structureJson) as StructureResponse;
   const interpretation = {
@@ -696,7 +721,7 @@ export async function runEvidenceStage(runId: string, modelOverride?: string): P
   const catParse = CodingResponseSchema.safeParse(JSON.parse(run.formative.categoricalFieldsJson));
   if (!catParse.success) return { ok: false, runId, stage: "evidence", error: "categoricalFieldsJson inválido no run" };
   const categorical: CodingResponse = catParse.data;
-  const model = modelOverride ?? defaultModel(run.modelConfigurationJson);
+  const model = modelOverride ?? modelForStage(run.modelConfigurationJson, "evidence");
   const transcript = run.sermon.transcriptText;
 
   // Campos que exigem evidência: score ≥ limiar; agregados NUNCA entram (§9).
@@ -717,9 +742,14 @@ export async function runEvidenceStage(runId: string, modelOverride?: string): P
   // completa continua nos CodingAttempts imutáveis).
   await prisma.evidenceCandidate.deleteMany({ where: { analysisRunId: runId } });
 
-  // Lotes de 5–8 campos (ajuste 11)
+  // H4 — 1 chamada quando couber; cada lote extra reenvia a transcrição inteira.
+  const batches = batchFields(needing);
+  const batchCostWarning =
+    batches.length > 2
+      ? `custo: ${batches.length} lotes de evidência (${needing.length} campos) — cada lote reenvia a transcrição completa`
+      : null;
   const collected: { field: string; quote: string; reason: string }[] = [];
-  for (const batch of batchFields(needing)) {
+  for (const batch of batches) {
     const { system, user, version } = buildEvidencePrompt({ title: run.sermon.title, transcriptText: transcript, fields: batch });
     const call = await stageCall({ sermonId: run.sermonId, runId, stage: "evidence", model, system, user, version });
     if (!call.ok) return { ok: false, runId, stage: "evidence", error: call.error };
@@ -738,6 +768,7 @@ export async function runEvidenceStage(runId: string, modelOverride?: string): P
       extras: {
         rawResponseText: call.raw.content,
         extractedJson: JSON.stringify(parsed.data),
+        validationIssuesJson: batchCostWarning ? JSON.stringify({ costWarning: batchCostWarning }) : null,
         openrouterMetaJson: call.meta,
       },
     });
@@ -938,7 +969,7 @@ export async function runAuditStage(runId: string, modelOverride?: string): Prom
   });
   if (done) return { ok: true, runId, stage: "audit", skipped: true };
 
-  const model = modelOverride ?? defaultModel(run.modelConfigurationJson);
+  const model = modelOverride ?? modelForStage(run.modelConfigurationJson, "audit");
   const structure = JSON.parse(run.structure.structureJson) as StructureResponse;
   const interpretation = {
     hermeneutics: JSON.parse(run.interpretation.hermeneuticsJson),

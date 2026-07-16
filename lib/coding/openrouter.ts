@@ -25,9 +25,18 @@ export async function chatCompletion(opts: {
   system: string;
   user: string;
   timeoutMs?: number;
+  maxTokens?: number; // budget de saída por etapa (H2) — generoso, evita runaway
 }): Promise<ChatResult> {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) throw new Error("OPENROUTER_API_KEY não configurada no ambiente");
+
+  // Cache de prompt SÓ quando o provedor declara suporte a breakpoints
+  // (Anthropic). Outros provedores cacheiam automaticamente ou ignoram; o
+  // pipeline nunca DEPENDE do cache para ser viável (H5). Economia observável
+  // via usage.prompt_tokens_details.cached_tokens registrado no attempt.
+  const systemContent = opts.model.startsWith("anthropic/")
+    ? [{ type: "text", text: opts.system, cache_control: { type: "ephemeral" } }]
+    : opts.system;
 
   const body = {
     model: opts.model,
@@ -35,8 +44,9 @@ export async function chatCompletion(opts: {
     response_format: { type: "json_object" },
     // pede custo real e detalhes de cache na resposta (contabilização por chamada)
     usage: { include: true },
+    ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
     messages: [
-      { role: "system", content: opts.system },
+      { role: "system", content: systemContent },
       { role: "user", content: opts.user },
     ],
   };
