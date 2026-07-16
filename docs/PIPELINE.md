@@ -14,7 +14,7 @@ A codificação por IA evoluiu de uma chamada única (v1, `analyzeSermon`) para 
 | D · Evidências | `evidencePrompt.ts` | transcrição + campos que exigem evidência (lotes ≤8; agregados nunca) | citações contínuas → `EvidenceCandidate` (todas) → `SermonEvidence` (só validadas) | `evidence-v2-contiguous-quotes` |
 | E · Auditoria | `auditStagePrompt.ts` | análises + scores + evidências localizadas (SEM transcrição integral) | parecer de coerência; só relata, eleva `needsHumanReview` | `audit-v1-semantic-coherence` |
 
-**Famílias de score** (`score-fields.ts`, `FAMILY_SEMANTICS`): presence · quality (null = não aplicável, nunca 0) · applicability · risk (fora das médias) · aggregate. **Agregados derivados** (`derived-scores.ts`): painel por eixo (média dos presentes × top-3 × amplitude × holístico da IA), calculado em runtime — nunca média simples. **Estado do run**: `derivePipelineStatus` (`run-status.ts`) é a fonte única. Custo estimado ≈ US$0,40–0,50/pregação (Sonnet 4.5).
+**Famílias de score** (`score-fields.ts`, `FAMILY_SEMANTICS`): presence · quality (null = não aplicável, nunca 0) · applicability · risk (fora das médias) · aggregate. **Agregados derivados** (`derived-scores.ts`): painel por eixo (média dos presentes × top-3 × amplitude × holístico da IA), calculado em runtime — nunca média simples. **Estado do run**: `derivePipelineStatus` (`run-status.ts`) é a fonte única. Custo observado: ≈ US$0,55–0,95/pregação no Sonnet 4.5 e ≈ US$0,02–0,15 em modelos econômicos (5–7 chamadas; o valor real de cada run fica em AnalysisRun.totalCostUsd e no Histórico). Modelos podem ser configurados POR ETAPA.
 
 O fluxo v1 (`analyzeSermon`, `/api/coding/analyze`) permanece para compatibilidade; análises antigas seguem legíveis (`pipelineVersion` null).
 
@@ -88,7 +88,7 @@ A codificação roda **dentro do sistema**, via API do OpenRouter (modelo escolh
 3. O servidor monta o prompt por pregação (`lib/coding/prompt.ts` — regras metodológicas + catálogo de scores do `lib/coding/score-fields.ts` + transcrição) e chama o OpenRouter com `temperature: 0` e `response_format: json_object` (1 retry em 429/5xx);
 4. **Validação no servidor** (`lib/coding/schema.ts` + `locate-evidence.ts`): JSON bem-formado (Zod), scores inteiros 0–5, todo score ≥4 com evidência do campo, e **cada citação localizada literalmente na transcrição** (busca tolerante a acentos/caixa/pontuação, com índices reais calculados) — citação inexistente rejeita a pregação inteira (anti-alucinação);
 5. Sucesso → transação grava `SermonAnalysis` (`ai_coded`, `aiModel`, `aiCodedAt`) + `SermonScores` + `SermonEvidence` (`analysisMethod: "ai_coding"`, com `startIndex`/`endIndex`); falha → `aiError` gravado e exibido com botão de re-tentativa;
-6. Pregação `reviewed` nunca é recodificada (exige desfazer a revisão);
+6. Pregação `reviewed` só é recodificada por ação explícita 'Recodificar' com confirmação (a revisão anterior fica preservada no histórico e a pregação volta à fila de revisão);
 7. Recodificar uma `ai_coded` substitui scores e evidências de IA anteriores; evidências `dictionary` (camada lexical) são preservadas.
 
 ### 4.2 Prompt padrão (base conceitual; a versão executável está em `lib/coding/prompt.ts`)

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Badge from "@/components/Badge";
+import CodeAction from "@/components/coding/CodeAction";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 
@@ -106,6 +107,7 @@ export default async function SermonsPage({
               <th className="px-3 py-2 font-medium">Duração</th>
               <th className="px-3 py-2 font-medium">Palavras</th>
               <th className="px-3 py-2 font-medium">Status</th>
+              <th className="px-3 py-2 font-medium">Codificação</th>
             </tr>
           </thead>
           <tbody>
@@ -127,10 +129,13 @@ export default async function SermonsPage({
                 <td className="px-3 py-2">
                   <Badge kind={s.analysis?.analysisStatus === "reviewed" ? "reviewed" : s.analysis?.analysisStatus === "ai_coded" ? "ai_coded" : "lexical"} />
                 </td>
+                <td className="px-3 py-2">
+                  <CodeAction sermonId={s.id} analysisStatus={s.analysis?.analysisStatus ?? null} />
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (
-              <tr><td colSpan={6} className="px-3 py-8 text-center text-muted">Nenhuma pregação encontrada.</td></tr>
+              <tr><td colSpan={7} className="px-3 py-8 text-center text-muted">Nenhuma pregação encontrada.</td></tr>
             )}
           </tbody>
         </table>

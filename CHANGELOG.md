@@ -4,6 +4,56 @@ Registro das mudanças relevantes. Datas no formato AAAA-MM-DD.
 
 ## [Não lançado]
 
+### Rodada I — Estabilização do pipeline v3 + benchmark econômico (2026-07-16)
+
+Motivação: os testes reais (Sonnet ~US$0,94/pregação com qualidade; DeepSeek V3
+~US$0,13 mas raso, com scores ausentes marcados SUCCESS e evidências invisíveis
+na revisão) mudaram o objetivo para ESTABILIZAR → VALIDAR COMPLETUDE →
+BENCHMARK → PILOTO. Branch `fix/v3-pilot-stabilization`, 6 commits.
+
+- **Integridade da revisão**: evidências do run v3 atual aparecem (o filtro
+  ignorava `ai_pipeline`); parecer da Etapa E exibido sem contradição
+  ("aprovada com ressalvas — revisão obrigatória permanece"); painel de
+  integridade run→projeção→tela; Aprovar bloqueado (cliente e servidor) com
+  run incompleto/dados divergentes; null renderiza "n/a" e nunca vira 0;
+  auditoria v1 recusa pregações v3; histórico agrupado por AnalysisRun com
+  tokens/custo por chamada; contadores de /coding atualizam com a fila.
+- **Fim do SUCCESS falso**: cobertura estrutural determinística sobre os
+  anchors (lacuna extensa/fechamento ausente ⇒ INCOMPLETE_STRUCTURE, com uma
+  rodada de reparo pedindo só as macrounidades das lacunas); completude do
+  catálogo de scores antes do parse tolerante (chave ausente ≠ null ⇒
+  INCOMPLETE_SCORING, com reparo direcionado só dos campos pendentes);
+  evidência metalinguística não prova prática; auditoria que sugere mudança
+  numérica força revisão humana.
+- **Modelo por etapa + custo**: config por etapa no run/job/UI (A–E podem usar
+  modelos diferentes); toda chamada real acumula custo (inclusive falhas de
+  parse) com requestId do OpenRouter; lote de evidência 16 (1 chamada quando
+  couber); max_tokens por etapa; cache só quando o provedor suporta;
+  `scripts/benchmark-stages.ts` roda A–C dos candidatos nas pregações de
+  referência sem projetar nada.
+- **Prompts/rubrica (bumps)**: structure-v2 (10–20 macrounidades + cobertura
+  integral), formative-v2 (critérios de tipo de pregação; disperso ≠ ausente;
+  lacuna só após listar práticas presentes; reconstructionAfterCritique
+  exclusivamente conectada à crítica; sendingHealed 2–3 para restauração que
+  desemboca em serviço; nunca omitir chaves), evidence-v3, audit-v2,
+  codebook-v1.3.
+- **Determinísticos**: detector bíblico entende números FALADOS ("lucas
+  capítulo nove versículo vinte e três"); dicionário de crítica ganhou
+  hipocrisia/moralismo/religião podre; divergência detector × IA visível como
+  fontes distintas. Recalcular na VPS após atualizar:
+  `docker compose exec dashboard npx tsx scripts/detect-biblical-references.ts`
+  e `docker compose exec dashboard npx tsx scripts/run-lexical-analysis.ts`.
+- **Relatórios honestos**: cobertura piloto/preliminar/parcial/final (nunca
+  "final" com corpus incompleto); confiabilidade só com ≥10 revisadas (com a
+  ressalva de que aprovar sem alterar ≠ codificação independente); risco baixo
+  e tema não pertinente não viram "oportunidade".
+- **Recodificação seletiva**: botão codificar/recodificar por pregação no
+  acervo; painel "Recodificar com outro modelo" (com modelo por etapa) na
+  página da pregação; revisada exige confirmação explícita (revisão anterior
+  preservada; volta à fila de revisão); fila mostra "Paradas aguardando
+  decisão" com o motivo e re-enviar.
+- Migração nova: `coding_job_stage_model_config`. Suíte: 116 testes.
+
 ### Rodada H — fila durável de codificação (worker interno, 2026-07-13)
 
 Motivação: rodar as 263 pregações no pipeline v3 (~22h) exigia manter o

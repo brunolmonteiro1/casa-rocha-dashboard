@@ -134,7 +134,9 @@ async function processJob(job: { id: string; sermonId: string; model: string | n
     if (!snap.ok || snap.status === "completed" || snap.status === "superseded") runId = undefined;
   }
   if (!runId) {
-    const started = await startRun(job.sermonId, stageConfig ?? model, "worker");
+    // allowReviewed: o gate de intenção fica no ENFILEIRAMENTO (rota exige
+    // force + confirmação na UI); pendingSermonIds nunca inclui revisadas.
+    const started = await startRun(job.sermonId, stageConfig ?? model, "worker", { allowReviewed: true });
     if (!started.ok) {
       await prisma.codingJob.update({ where: { id: job.id }, data: { status: "needs_review", lastError: started.error } });
       return;

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import Badge from "@/components/Badge";
 import { Card, StatTile } from "@/components/Card";
+import RecodePanel from "@/components/sermon/RecodePanel";
 import SermonPipelineTabs, { type PipelineTabsData } from "@/components/sermon/SermonPipelineTabs";
 import { deriveAllAxisPanels } from "@/lib/coding/derived-scores";
 import { detectReferencesInText } from "@/lib/biblical-references";
@@ -268,6 +269,8 @@ export default async function SermonPage({ params }: { params: Promise<{ id: str
           </ul>
         </Card>
       </div>
+
+      <RecodePanel sermonId={sermon.id} analysisStatus={sermon.analysis?.analysisStatus ?? null} />
 
       {pipelineTabs ? (
         <SermonPipelineTabs data={pipelineTabs} />

@@ -8,6 +8,10 @@ import { SCORE_FIELDS } from "./coding/score-fields";
 export interface ReportData {
   generatedAt: string;
   mode: "final" | "preliminar";
+  // G1 — status honesto de cobertura: "final" só com 100% do corpus revisado.
+  coverage: "piloto" | "preliminar" | "parcial" | "final";
+  // G2 — confiabilidade só com amostra suficiente.
+  reliabilityStatus: "amostra_insuficiente" | "preliminar" | "ok";
   totals: { sermons: number; coded: number; reviewed: number; used: number };
   axes: { axis: string; value: number; n: number }[];
   strengths: { label: string; value: number; n: number }[];
@@ -41,9 +45,21 @@ export async function buildReportData(preliminary: boolean): Promise<ReportData>
     return { axis, value: Number(value.toFixed(2)), n };
   });
 
-  // Forças/oportunidades: campos específicos (não agregados), com n mínimo
+  // Forças/oportunidades: campos específicos (não agregados), com n mínimo.
+  // G3 — score baixo NÃO vira oportunidade automaticamente:
+  //  · família RISK fica fora (risco 0 é resultado POSITIVO);
+  //  · campos condicionais de crítica ficam fora (null-dominantes por design);
+  //  · oportunidade exige RECORRÊNCIA no corpus (n mínimo mais alto) — ausência
+  //    em poucas pregações não é lacuna do corpus.
+  const CRITIQUE_CONDITIONAL = new Set([
+    "contextualCritiqueIntensityScore",
+    "biblicalGroundingOfCritiqueScore",
+    "reconstructionAfterCritiqueScore",
+    "activationAfterCritiqueScore",
+  ]);
   const specific = SCORE_FIELDS.filter((f) => !AGGREGATE_FIELDS.has(f.field));
   const ranked = specific
+    .filter((f) => f.family !== "risk" && !CRITIQUE_CONDITIONAL.has(f.field))
     .map((f) => {
       const { value, n } = average(rows, f.field);
       return { label: f.label, value: Number(value.toFixed(2)), n };
@@ -51,7 +67,11 @@ export async function buildReportData(preliminary: boolean): Promise<ReportData>
     .filter((r) => r.n >= Math.min(3, rows.length) && r.n > 0)
     .sort((a, b) => b.value - a.value);
   const strengths = ranked.slice(0, 6);
-  const opportunities = [...ranked].reverse().slice(0, 6);
+  const minRecurrence = Math.min(Math.max(3, Math.ceil(rows.length * 0.3)), rows.length);
+  const opportunities = [...ranked]
+    .filter((r) => r.n >= minRecurrence)
+    .reverse()
+    .slice(0, 6);
 
   const funnel = MATURITY_FUNNEL.map(({ label, field }) => {
     const { value, n } = average(rows, field);
@@ -112,8 +132,11 @@ export async function buildReportData(preliminary: boolean): Promise<ReportData>
     where: { analysisStatus: "reviewed", aiScoresJson: { not: null } },
     select: { sermonId: true, aiScoresJson: true, sermon: { select: { scores: true } } },
   });
+  // G2 — nada de "confiabilidade" estatística com amostra insuficiente.
+  const reliabilityStatus: ReportData["reliabilityStatus"] =
+    reviewedWithSnapshot.length < 10 ? "amostra_insuficiente" : reviewedWithSnapshot.length < 20 ? "preliminar" : "ok";
   let reliability: ReportData["reliability"] = null;
-  if (reviewedWithSnapshot.length > 0) {
+  if (reviewedWithSnapshot.length >= 10) {
     const axisFields = new Map<string, string[]>();
     for (const f of SCORE_FIELDS) {
       const list = axisFields.get(f.axis) ?? [];
@@ -143,9 +166,16 @@ export async function buildReportData(preliminary: boolean): Promise<ReportData>
     }).filter((r) => r.n > 0);
   }
 
+  // G1 — cobertura honesta: piloto (1–9 revisadas) · preliminar (10–49) ·
+  // parcial (50+ mas corpus incompleto) · final (100% revisado).
+  const coverage: ReportData["coverage"] =
+    reviewed >= sermons && sermons > 0 ? "final" : reviewed >= 50 ? "parcial" : reviewed >= 10 ? "preliminar" : "piloto";
+
   return {
     generatedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
     mode: preliminary ? "preliminar" : "final",
+    coverage,
+    reliabilityStatus,
     totals: { sermons, coded, reviewed, used: rows.length },
     axes,
     strengths,
@@ -168,16 +198,29 @@ const LIMITATIONS = `## Limitações declaradas (fixas)
 - Codificação por IA revisada por humano — não é juízo pastoral automático;
 - Codebook versão 1.`;
 
+const COVERAGE_LABELS: Record<ReportData["coverage"], string> = {
+  piloto: "PILOTO (1–9 pregações revisadas)",
+  preliminar: "PRELIMINAR (10–49 revisadas)",
+  parcial: "PARCIAL (corpus incompleto)",
+  final: "FINAL (100% do corpus revisado)",
+};
+
 export function buildMarkdown(d: ReportData): string {
   const denom = `${d.totals.used} pregações ${d.mode === "final" ? "revisadas" : "codificadas (PRELIMINAR)"} de ${d.totals.sermons}`;
+  // G1 — o rótulo de cobertura manda: "final" só com o corpus inteiro revisado.
+  const coverageWarning =
+    d.coverage !== "final"
+      ? `\n> **COBERTURA: ${COVERAGE_LABELS[d.coverage]}.** As médias abaixo descrevem apenas as pregações já processadas — NÃO generalize para o púlpito como um todo nem cite ao presbitério como resultado final.\n`
+      : "";
   const modeWarning =
     d.mode === "preliminar"
-      ? `\n> **ATENÇÃO — RELATÓRIO PRELIMINAR.** Baseado em codificação por IA ainda não revisada. Não usar como resultado final nem citar percentuais deste documento ao presbitério.\n`
+      ? `\n> **ATENÇÃO — BASE PRELIMINAR.** Inclui codificação por IA ainda não revisada por humano.\n`
       : "";
   const lines: string[] = [
     `# Resumo Executivo — Dashboard de Saúde Teológica e Formação Pastoral`,
     ``,
-    `**A Casa da Rocha** · gerado em ${d.generatedAt} · base: ${denom} (${d.totals.reviewed} revisadas · ${d.totals.coded} aguardando revisão)`,
+    `**A Casa da Rocha** · gerado em ${d.generatedAt} · cobertura: **${COVERAGE_LABELS[d.coverage]}** · base: ${denom} (${d.totals.reviewed} revisadas · ${d.totals.coded} aguardando revisão)`,
+    coverageWarning,
     modeWarning,
     `> Linguagem metodológica: este relatório descreve **ênfases observadas** e **hipóteses de oportunidade formativa**. Não julga intenção, não acusa e não conclui além dos dados. Toda recomendação é **trilha complementar**, nunca mudança do púlpito.`,
     ``,
@@ -193,9 +236,13 @@ export function buildMarkdown(d: ReportData): string {
     ``,
     `## Oportunidades de formação (hipóteses a validar)`,
     ``,
-    ...d.opportunities.map(
-      (s, i) => `${i + 1}. **${s.label}** — média ${s.value.toFixed(2)} (n=${s.n}) — candidata a trilha complementar`
-    ),
+    ...(d.opportunities.length > 0
+      ? d.opportunities.map(
+          (s, i) => `${i + 1}. **${s.label}** — média ${s.value.toFixed(2)} (n=${s.n}) — HIPÓTESE candidata a trilha complementar`
+        )
+      : [`_Amostra ainda insuficiente para hipóteses recorrentes de oportunidade._`]),
+    ``,
+    `_Regras: campos de RISCO ficam fora desta lista (risco baixo é resultado positivo, não lacuna); campos condicionais de crítica são avaliados à parte; só entram temas com recorrência mínima no corpus — ausência em poucas pregações não é lacuna. Tema não pertinente a uma mensagem não é deficiência dela._`,
     ``,
     `## Funil de maturidade (Eixo 8)`,
     ``,
@@ -228,15 +275,22 @@ export function buildMarkdown(d: ReportData): string {
     ),
     ``,
   ];
-  if (d.reliability && d.reliability.length > 0) {
+  if (d.reliabilityStatus === "amostra_insuficiente") {
     lines.push(
-      `## Confiabilidade do método (concordância IA × revisor)`,
+      `## Confiabilidade do método`,
+      ``,
+      `_Amostra insuficiente (${d.totals.reviewed} revisadas; mínimo 10) — nenhuma métrica de concordância é exibida para evitar falsa precisão._`,
+      ``
+    );
+  } else if (d.reliability && d.reliability.length > 0) {
+    lines.push(
+      `## Confiabilidade do método (concordância IA × revisor${d.reliabilityStatus === "preliminar" ? " — PRELIMINAR, 10–19 revisadas" : ", com ressalvas"})`,
       ``,
       `| Eixo | Concordância exata | Concordância adjacente (±1) | comparações |`,
       `|---|---|---|---|`,
       ...d.reliability.map((r) => `| ${r.axis} | ${r.exact}% | ${r.adjacent}% | ${r.n} |`),
       ``,
-      `_Comparação entre os scores originais da IA e os scores finais após revisão humana._`,
+      `_Comparação entre os scores originais da IA e os scores finais após revisão humana. Ressalva: aprovar sem alterar scores NÃO equivale a codificação humana independente — a concordância aqui tende a superestimar a confiabilidade real._`,
       ``
     );
   }

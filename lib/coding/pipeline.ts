@@ -158,15 +158,19 @@ export function modelForStage(modelConfigurationJson: string | null, stage: Pipe
 export async function startRun(
   sermonId: string,
   model: string | StageModelConfig,
-  requestedBy?: string
+  requestedBy?: string,
+  opts?: { allowReviewed?: boolean }
 ): Promise<{ ok: true; runId: string } | { ok: false; error: string }> {
   const sermon = await prisma.sermon.findUnique({
     where: { id: sermonId },
     select: { id: true, isSermon: true, transcriptText: true, analysis: { select: { analysisStatus: true } } },
   });
   if (!sermon || !sermon.isSermon) return { ok: false, error: "pregação não encontrada" };
-  if (sermon.analysis?.analysisStatus === "reviewed") {
-    return { ok: false, error: "já revisada — recodificação exige desfazer a revisão" };
+  // Recodificar revisada exige intenção explícita (confirmação na UI + force na
+  // fila). A revisão anterior NUNCA é apagada: os ReviewEvents e o run antigo
+  // permanecem no histórico; a projeção nova volta a pregação para ai_coded.
+  if (sermon.analysis?.analysisStatus === "reviewed" && !opts?.allowReviewed) {
+    return { ok: false, error: "já revisada — recodifique explicitamente pela ação 'Recodificar' (a revisão anterior fica no histórico)" };
   }
   const run = await prisma.analysisRun.create({
     data: {

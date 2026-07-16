@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { setModelPreference } from "@/lib/coding/model-preference";
 import { enqueueSermons, pendingSermonIds, queueSnapshot, startWorker } from "@/lib/coding/worker";
+import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -28,6 +29,21 @@ export async function POST(req: NextRequest) {
   if (all) ids = await pendingSermonIds(typeof limit === "number" ? limit : undefined);
   if (ids.length === 0) {
     return NextResponse.json({ ok: false, error: "nenhuma pregação para enfileirar" }, { status: 400 });
+  }
+
+  // Revisada só entra com force explícito (confirmação na UI) — a revisão
+  // anterior permanece no histórico; a pregação volta para a fila de revisão.
+  if (!force && !all) {
+    const reviewed = await prisma.sermonAnalysis.findMany({
+      where: { sermonId: { in: ids }, analysisStatus: "reviewed" },
+      select: { sermonId: true },
+    });
+    if (reviewed.length > 0) {
+      return NextResponse.json(
+        { ok: false, error: `${reviewed.length} pregação(ões) já revisadas — recodificar exige confirmação (force)`, reviewedIds: reviewed.map((r) => r.sermonId) },
+        { status: 409 }
+      );
+    }
   }
 
   const enqueued = await enqueueSermons(ids, model, { stageModels, force });
