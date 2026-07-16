@@ -69,7 +69,8 @@ REGRAS DE CITAÇÃO (invioláveis):
 - cada citação é UM trecho CONTÍNUO da transcrição: copie exatamente o texto, incluindo erros de transcrição, gramática e pontuação — NUNCA corrija nada;
 - NUNCA use "[...]", "[…]" ou qualquer marcador para unir passagens: duas passagens diferentes = DOIS objetos separados no array;
 - aproximadamente 12–80 palavras por citação;
-- múltiplas evidências para o MESMO campo são permitidas e bem-vindas (uma por trecho);
+- a citação deve MOSTRAR o fenômeno avaliado ACONTECENDO no discurso, não apenas o pregador falando SOBRE ele: declaração metalinguística ("o contexto é importante", "precisamos aplicar a Palavra") NÃO prova a prática — se para um campo só existirem declarações desse tipo, liste-o em "fieldsWithoutEvidence";
+- 1–2 citações fortes por campo bastam (uma por trecho); qualidade probatória vale mais que quantidade;
 - NÃO parafraseie referência bíblica em vez de citar a fala real do pregador;
 - NÃO use comentário/resumo como substituto de citação;
 - se NÃO existir trecho literal que sustente um campo, liste-o em "fieldsWithoutEvidence" — NUNCA invente nem "aproxime" uma citação. Admitir ausência é a resposta correta.

@@ -10,7 +10,12 @@ import { locateAnchors } from "./locate-anchors";
 import { chatCompletion, extractJson } from "./openrouter";
 import { buildAuditStagePrompt, parseAuditStageResponse } from "./auditStagePrompt";
 import { batchFields, buildEvidencePrompt, parseEvidenceResponse, type FieldNeedingEvidence } from "./evidencePrompt";
-import { buildFormativePrompt, parseFormativeResponse } from "./formativePrompt";
+import {
+  buildFormativePrompt,
+  buildScoreCompletionPrompt,
+  FORMATIVE_COMPLETION_PROMPT_SUFFIX,
+  parseFormativeResponse,
+} from "./formativePrompt";
 import {
   buildInterpretationPrompt,
   compactInterpretationSummary,
@@ -21,6 +26,7 @@ import { detectCompositeQuote, locateEvidence } from "./locate-evidence";
 import { RUBRIC } from "./rubric";
 import {
   applyConditionalApplicability,
+  assessScoreCompleteness,
   computeNeedsReview,
   CodingResponseSchema,
   validateBusinessRules,
@@ -36,7 +42,16 @@ import {
   SCORE_FIELD_NAMES,
   SCORE_FIELDS,
 } from "./score-fields";
-import { buildStructurePrompt, compactStructureMap, parseStructureResponse, type StructureResponse } from "./structurePrompt";
+import {
+  buildStructureGapPrompt,
+  buildStructurePrompt,
+  compactStructureMap,
+  parseStructureResponse,
+  parseStructureUnits,
+  STRUCTURE_GAP_PROMPT_SUFFIX,
+  type StructureResponse,
+} from "./structurePrompt";
+import { computeStructureCoverage } from "./structure-coverage";
 import {
   PIPELINE_STAGES,
   PIPELINE_VERSION,
@@ -211,13 +226,98 @@ export async function runStructureStage(runId: string, modelOverride?: string): 
     await failRun(runId, msg);
     return { ok: false, runId, stage: "structure", error: msg };
   }
-  const structure = parsedRes.data;
+  let structure = parsedRes.data;
+  const transcript = run.sermon.transcriptText;
 
   // Localização determinística dos anchors (ajuste 10)
-  const anchors = locateAnchors(
-    run.sermon.transcriptText,
-    structure.discourseUnits.map((u) => ({ order: u.order, startAnchor: u.startAnchor, endAnchor: u.endAnchor }))
-  );
+  const locate = (units: StructureResponse["discourseUnits"]) =>
+    locateAnchors(transcript, units.map((u) => ({ order: u.order, startAnchor: u.startAnchor, endAnchor: u.endAnchor })));
+  let anchors = locate(structure.discourseUnits);
+
+  // B1 — cobertura decide o sucesso, não a contagem de unidades.
+  let coverage = computeStructureCoverage(transcript.length, anchors);
+
+  // Uma rodada de reparo: pede macrounidades SÓ para as maiores lacunas,
+  // preservando as unidades válidas. Envia apenas os excertos (custo baixo).
+  if (coverage.incomplete && coverage.gaps.length > 0) {
+    const excerpts = coverage.gaps
+      .filter((g) => g.length >= 800)
+      .slice(0, 3)
+      .map((g, i) => ({
+        index: i + 1,
+        startIndex: g.start,
+        text: transcript.slice(g.start, Math.min(g.end, g.start + 15000)),
+      }));
+    if (excerpts.length > 0) {
+      const gapPrompt = buildStructureGapPrompt({
+        title: run.sermon.title,
+        mainThesis: structure.mainThesis.description,
+        existingUnitsCompact: structure.discourseUnits
+          .map((u) => `${u.order}. [${u.function}] ${u.descriptiveTitle}`)
+          .join("\n"),
+        gapExcerpts: excerpts,
+      });
+      const gapVersion = version + STRUCTURE_GAP_PROMPT_SUFFIX;
+      const call = await stageCall({
+        sermonId: run.sermonId, runId, stage: "structure", model,
+        system: gapPrompt.system, user: gapPrompt.user, version: gapVersion,
+      });
+      if (!call.ok) return { ok: false, runId, stage: "structure", error: call.error };
+      const parsedUnits = parseStructureUnits(call.extracted);
+      if (parsedUnits.success && parsedUnits.units.length > 0) {
+        await recordStageAttempt({
+          sermonId: run.sermonId, runId, stage: "structure", model, status: "SUCCESS",
+          promptVersion: gapVersion,
+          extras: {
+            rawResponseText: call.raw.content,
+            extractedJson: JSON.stringify({ discourseUnits: parsedUnits.units }),
+            openrouterMetaJson: call.meta,
+          },
+        });
+        // Merge: unidades novas entram e a ordem é recalculada pela posição real.
+        const mergedRaw = [
+          ...structure.discourseUnits,
+          ...parsedUnits.units.map((u, i) => ({ ...u, order: structure.discourseUnits.length + i + 1 })),
+        ];
+        const tmpLoc = locate(mergedRaw);
+        const posByOrder = new Map(tmpLoc.map((l) => [l.order, l.startIndex ?? Number.MAX_SAFE_INTEGER]));
+        const merged = [...mergedRaw]
+          .sort((a, b) => (posByOrder.get(a.order) ?? 0) - (posByOrder.get(b.order) ?? 0))
+          .map((u, i) => ({ ...u, order: i + 1 }));
+        structure = { ...structure, discourseUnits: merged };
+        anchors = locate(merged);
+        coverage = computeStructureCoverage(transcript.length, anchors);
+      } else {
+        await recordStageAttempt({
+          sermonId: run.sermonId, runId, stage: "structure", model, status: "FAILED_SCHEMA",
+          failStage: "estrutura: reparo de lacunas ilegível", promptVersion: gapVersion,
+          extras: { rawResponseText: call.raw.content, openrouterMetaJson: call.meta },
+        });
+      }
+    }
+  }
+
+  // Cobertura ainda insuficiente após o reparo ⇒ INCOMPLETE_STRUCTURE.
+  // A etapa NÃO persiste (retomável do zero) e nada é projetado — sucesso
+  // falso com blocos extensos ignorados era o defeito central do DeepSeek.
+  if (coverage.incomplete) {
+    await recordStageAttempt({
+      sermonId: run.sermonId, runId, stage: "structure", model, status: "INCOMPLETE_STRUCTURE",
+      failStage: "estrutura: cobertura insuficiente da transcrição", promptVersion: version,
+      extras: {
+        rawResponseText: raw.content,
+        extractedJson: JSON.stringify(structure),
+        validationIssuesJson: JSON.stringify({ coverage, enumNormalizations: parsedRes.normalizations }),
+        evidenceValidationJson: JSON.stringify(anchors),
+        openrouterMetaJson: meta,
+      },
+    });
+    const top = coverage.warnings.slice(0, 2).map((w) => w.message).join("; ");
+    return {
+      ok: false, runId, stage: "structure",
+      error: `estrutura incompleta (cobertura ${(coverage.coverageRatio * 100).toFixed(0)}%): ${top} — re-execute a etapa ou use um modelo mais capaz`,
+    };
+  }
 
   const attemptId = await recordStageAttempt({
     sermonId: run.sermonId, runId, stage: "structure", model, status: "SUCCESS",
@@ -225,9 +325,7 @@ export async function runStructureStage(runId: string, modelOverride?: string): 
     extras: {
       rawResponseText: raw.content,
       extractedJson: JSON.stringify(structure),
-      validationIssuesJson: parsedRes.normalizations.length
-        ? JSON.stringify({ enumNormalizations: parsedRes.normalizations })
-        : null,
+      validationIssuesJson: JSON.stringify({ enumNormalizations: parsedRes.normalizations, coverage }),
       evidenceValidationJson: JSON.stringify(anchors),
       openrouterMetaJson: meta,
     },
@@ -458,7 +556,71 @@ export async function runFormativeStage(runId: string, modelOverride?: string): 
   const call = await stageCall({ sermonId: run.sermonId, runId, stage: "formative", model, system, user, version });
   if (!call.ok) return { ok: false, runId, stage: "formative", error: call.error };
 
-  const parsed = parseFormativeResponse(call.extracted);
+  // ── B2 — completude do catálogo ANTES do parse tolerante ─────────────────
+  // Chave ausente ≠ null: modelos fracos omitem campos e a etapa era SUCCESS.
+  let extractedRaw = (call.extracted ?? {}) as Record<string, unknown>;
+  let completeness = assessScoreCompleteness((extractedRaw as { scores?: unknown }).scores);
+
+  if (!completeness.complete) {
+    // Reparo direcionado: pontua SÓ os campos pendentes, preservando os válidos.
+    const pendingNames = [...completeness.missingScoreFields, ...completeness.invalidTypeFields.map((f) => f.field)];
+    const pendingDefs = SCORE_FIELDS.filter((f) => pendingNames.includes(f.field)).map((f) => ({
+      field: f.field,
+      label: f.label,
+      familyLabel: FAMILY_SEMANTICS[f.family].label,
+      scale: FAMILY_SEMANTICS[f.family].scale,
+      rubricHint: RUBRIC[f.field] ?? null,
+    }));
+    const compPrompt = buildScoreCompletionPrompt({
+      title: run.sermon.title,
+      transcriptText: run.sermon.transcriptText,
+      structureMap: compactStructureMap(structure),
+      pendingFields: pendingDefs,
+    });
+    const compVersion = version + FORMATIVE_COMPLETION_PROMPT_SUFFIX;
+    const comp = await stageCall({
+      sermonId: run.sermonId, runId, stage: "formative", model,
+      system: compPrompt.system, user: compPrompt.user, version: compVersion,
+    });
+    if (!comp.ok) return { ok: false, runId, stage: "formative", error: comp.error };
+    const compScores = ((comp.extracted as { scores?: Record<string, unknown> })?.scores ?? {}) as Record<string, unknown>;
+    await recordStageAttempt({
+      sermonId: run.sermonId, runId, stage: "formative", model, status: "SUCCESS", promptVersion: compVersion,
+      extras: {
+        rawResponseText: comp.raw.content,
+        extractedJson: JSON.stringify({ scores: compScores }),
+        validationIssuesJson: JSON.stringify({ pendingFields: pendingNames }),
+        openrouterMetaJson: comp.meta,
+      },
+    });
+    const mergedScores = { ...((extractedRaw.scores as Record<string, unknown>) ?? {}) };
+    for (const f of pendingNames) {
+      const v = compScores[f];
+      if (v === null || (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 5)) mergedScores[f] = v;
+    }
+    extractedRaw = { ...extractedRaw, scores: mergedScores };
+    completeness = assessScoreCompleteness(mergedScores);
+  }
+
+  if (!completeness.complete) {
+    // missing > 0 NUNCA vira SUCCESS (regra do plano). Etapa retomável; nada projetado.
+    await recordStageAttempt({
+      sermonId: run.sermonId, runId, stage: "formative", model, status: "INCOMPLETE_SCORING",
+      failStage: "formação: catálogo de scores incompleto", promptVersion: version,
+      extras: {
+        rawResponseText: call.raw.content,
+        extractedJson: JSON.stringify(call.extracted),
+        validationIssuesJson: JSON.stringify({ completeness }),
+        openrouterMetaJson: call.meta,
+      },
+    });
+    return {
+      ok: false, runId, stage: "formative",
+      error: `pontuação incompleta mesmo após reparo: ${completeness.missing} campo(s) ausente(s)${completeness.invalidType ? ` e ${completeness.invalidType} com tipo inválido` : ""} (ex.: ${[...completeness.missingScoreFields, ...completeness.invalidTypeFields.map((f) => f.field)].slice(0, 3).join(", ")}) — o modelo não devolveu o catálogo completo`,
+    };
+  }
+
+  const parsed = parseFormativeResponse(extractedRaw);
   if (!parsed.success) {
     const msg = await recordSchemaFailure({
       sermonId: run.sermonId, runId, stage: "formative", model, version,
@@ -480,14 +642,12 @@ export async function runFormativeStage(runId: string, modelOverride?: string): 
     extras: {
       rawResponseText: call.raw.content,
       extractedJson: JSON.stringify(parsed.data),
-      validationIssuesJson:
-        parsed.normalizations.length || conditional.warnings.length || conditional.reviewTriggers.length
-          ? JSON.stringify({
-              enumNormalizations: parsed.normalizations,
-              warnings: conditional.warnings,
-              reviewTriggers: conditional.reviewTriggers,
-            })
-          : null,
+      validationIssuesJson: JSON.stringify({
+        enumNormalizations: parsed.normalizations,
+        warnings: conditional.warnings,
+        reviewTriggers: conditional.reviewTriggers,
+        scoreCompleteness: completeness,
+      }),
       openrouterMetaJson: call.meta,
     },
   });
@@ -820,6 +980,20 @@ export async function runAuditStage(runId: string, modelOverride?: string): Prom
     return { ok: false, runId, stage: "audit", error: msg };
   }
   const audit = parsed.data;
+
+  // B4 — trava determinística: sugestão de mudança numérica NUNCA passa sem
+  // revisão humana, mesmo com confiança alta. O texto cru do modelo permanece
+  // em rawResponseText; o parecer efetivo registra a regra aplicada.
+  if (audit.suggestedCorrections.length > 0) {
+    audit.needsHumanReview = true;
+    if (audit.auditStatus === "approved") audit.auditStatus = "approved_with_warnings";
+    audit.reviewReason = [
+      audit.reviewReason,
+      `auditoria sugeriu ${audit.suggestedCorrections.length} correção(ões) de score — decisão humana obrigatória`,
+    ]
+      .filter(Boolean)
+      .join("; ");
+  }
 
   const attemptId = await recordStageAttempt({
     sermonId: run.sermonId, runId, stage: "audit", model, status: "SUCCESS", promptVersion: version,

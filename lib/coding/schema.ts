@@ -52,6 +52,53 @@ export const CodingResponseSchema = z.object({
 
 export type CodingResponse = z.infer<typeof CodingResponseSchema>;
 
+// ── B2 — Completude dos scores ANTES do parse tolerante ─────────────────────
+// O `.catch()`/record do Zod aceita chave ausente sem reclamar; modelos fracos
+// devolvem catálogo incompleto e a etapa era marcada SUCCESS. Regra do plano:
+// chave ausente NÃO é null — toda chave do catálogo deve vir com 0–5 ou null
+// explícito. Tipo inválido é registrado, nunca descartado em silêncio.
+export interface ScoreCompleteness {
+  expected: number;
+  numeric: number;
+  nullCount: number;
+  missing: number;
+  invalidType: number;
+  missingScoreFields: string[];
+  invalidTypeFields: { field: string; received: unknown }[];
+  complete: boolean;
+}
+
+export function assessScoreCompleteness(rawScores: unknown): ScoreCompleteness {
+  const rec =
+    rawScores && typeof rawScores === "object" && !Array.isArray(rawScores)
+      ? (rawScores as Record<string, unknown>)
+      : {};
+  const missingScoreFields: string[] = [];
+  const invalidTypeFields: { field: string; received: unknown }[] = [];
+  let numeric = 0;
+  let nullCount = 0;
+  for (const field of SCORE_FIELD_NAMES) {
+    if (!(field in rec)) {
+      missingScoreFields.push(field);
+      continue;
+    }
+    const v = rec[field];
+    if (v === null) nullCount++;
+    else if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 5) numeric++;
+    else invalidTypeFields.push({ field, received: v });
+  }
+  return {
+    expected: SCORE_FIELD_NAMES.length,
+    numeric,
+    nullCount,
+    missing: missingScoreFields.length,
+    invalidType: invalidTypeFields.length,
+    missingScoreFields,
+    invalidTypeFields,
+    complete: missingScoreFields.length === 0 && invalidTypeFields.length === 0,
+  };
+}
+
 export interface ValidationIssue {
   field: string;
   message: string;

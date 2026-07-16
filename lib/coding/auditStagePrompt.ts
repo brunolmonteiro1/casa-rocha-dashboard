@@ -89,6 +89,7 @@ VERIFIQUE (§11):
 - coerência começo–meio–fim e entre tese e conclusão (use o mapa estrutural);
 - aplicação derivada do texto bíblico (não solta);
 - score compatível com a análise e com as evidências apresentadas;
+- evidência apenas METALINGUÍSTICA (o pregador declara que algo é importante sem praticá-lo no discurso) sustentando sozinha um score de prática — aponte como issue;
 - campo contextual aplicável (ex.: reconstrução pós-crítica só se houve crítica relevante);
 - menção pontual tratada como centralidade (4/5);
 - risco (passividade/cinismo) sustentado por padrão + ausência de contrapeso, não por frase isolada;
@@ -101,7 +102,8 @@ VERIFIQUE (§11):
 Regras:
 - agregados de eixo não têm evidência própria (correto por design) — não os marque por isso;
 - issues são observações objetivas, nunca acusações;
-- "suggestedCorrections" é apenas sugestão para decisão HUMANA.
+- "suggestedCorrections" é apenas sugestão para decisão HUMANA;
+- se você sugerir QUALQUER mudança numérica de score, "needsHumanReview" DEVE ser true e "auditStatus" NÃO pode ser "approved" (use "approved_with_warnings" ou mais restritivo).
 
 FORMATO DE SAÍDA: APENAS JSON válido:
 {

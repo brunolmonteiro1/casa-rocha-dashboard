@@ -83,6 +83,24 @@ function tolerant<const T extends readonly [string, ...string[]]>(
   }, z.enum(allowed));
 }
 
+function unitSchema(log: EnumNormalization[]) {
+  return z.object({
+    order: z.number().int(),
+    descriptiveTitle: z.string().catch(""),
+    summary: z.string().catch(""),
+    function: tolerant(UNIT_FUNCTIONS, "other", log, "discourseUnits.function"),
+    associatedThreads: z.array(z.string()).catch([]),
+    scriptureReferences: z.array(z.string()).catch([]),
+    relationToPrevious: tolerant(RELATIONS_TO_PREVIOUS, "develops", log, "discourseUnits.relationToPrevious"),
+    relationToMainThesis: tolerant(RELATIONS_TO_THESIS, "supports", log, "discourseUnits.relationToMainThesis"),
+    perceivedOrigin: tolerant(PERCEIVED_ORIGINS, "not_identifiable", log, "discourseUnits.perceivedOrigin"),
+    spontaneityEvidence: z.string().nullable().catch(null),
+    integrationQuality: tolerant(INTEGRATION_QUALITIES, "not_identifiable", log, "discourseUnits.integrationQuality"),
+    startAnchor: z.string().catch(""),
+    endAnchor: z.string().catch(""),
+  });
+}
+
 function buildSchema(log: EnumNormalization[]) {
   return z.object({
     declaredStructure: z
@@ -111,23 +129,7 @@ function buildSchema(log: EnumNormalization[]) {
       )
       .catch([]),
     discourseUnits: z
-      .array(
-        z.object({
-          order: z.number().int(),
-          descriptiveTitle: z.string().catch(""),
-          summary: z.string().catch(""),
-          function: tolerant(UNIT_FUNCTIONS, "other", log, "discourseUnits.function"),
-          associatedThreads: z.array(z.string()).catch([]),
-          scriptureReferences: z.array(z.string()).catch([]),
-          relationToPrevious: tolerant(RELATIONS_TO_PREVIOUS, "develops", log, "discourseUnits.relationToPrevious"),
-          relationToMainThesis: tolerant(RELATIONS_TO_THESIS, "supports", log, "discourseUnits.relationToMainThesis"),
-          perceivedOrigin: tolerant(PERCEIVED_ORIGINS, "not_identifiable", log, "discourseUnits.perceivedOrigin"),
-          spontaneityEvidence: z.string().nullable().catch(null),
-          integrationQuality: tolerant(INTEGRATION_QUALITIES, "not_identifiable", log, "discourseUnits.integrationQuality"),
-          startAnchor: z.string().catch(""),
-          endAnchor: z.string().catch(""),
-        })
-      )
+      .array(unitSchema(log))
       .min(1, "a pregação precisa de ao menos uma unidade discursiva"),
     emergentMovements: z
       .array(
@@ -206,6 +208,72 @@ export function parseStructureResponse(raw: unknown):
     };
   }
   return { success: true, data: res.data, normalizations: log };
+}
+
+export type DiscourseUnit = StructureResponse["discourseUnits"][number];
+
+// Parser parcial do reparo de lacunas (B1): só o array de unidades.
+export function parseStructureUnits(raw: unknown):
+  | { success: true; units: DiscourseUnit[]; normalizations: EnumNormalization[] }
+  | { success: false; issues: string[]; normalizations: EnumNormalization[] } {
+  const log: EnumNormalization[] = [];
+  const res = z.object({ discourseUnits: z.array(unitSchema(log)).catch([]) }).safeParse(raw);
+  if (!res.success) {
+    return { success: false, issues: res.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`), normalizations: log };
+  }
+  return { success: true, units: res.data.discourseUnits, normalizations: log };
+}
+
+// ── Reparo de lacunas de cobertura (B1) ─────────────────────────────────────
+// Pede macrounidades APENAS para os trechos não representados, preservando as
+// unidades válidas já produzidas. Custa uma fração da chamada original: envia
+// só os excertos das lacunas, não a transcrição inteira.
+export const STRUCTURE_GAP_PROMPT_SUFFIX = "+gap-repair-v1";
+
+export function buildStructureGapPrompt(opts: {
+  title: string;
+  mainThesis: string;
+  existingUnitsCompact: string; // 1 linha por unidade já aceita
+  gapExcerpts: { index: number; startIndex: number; text: string }[];
+}): { system: string; user: string } {
+  const system = `Você é um pesquisador de homilética empírica completando a reconstrução estrutural de uma pregação. A estrutura já existe, mas alguns TRECHOS da transcrição ficaram sem unidade discursiva representando. Sua única tarefa: segmentar CADA trecho fornecido em macrounidades discursivas (1 a 4 por trecho), no mesmo formato das unidades existentes.
+
+REGRAS:
+- NÃO reescreva nem repita as unidades existentes — produza unidades apenas para os trechos fornecidos;
+- startAnchor e endAnchor: copie um trecho LITERAL CURTO (5-15 palavras) do INÍCIO e do FIM da unidade, exatamente como está no texto do trecho (não parafraseie);
+- summary e descriptiveTitle descrevem o que acontece no trecho; subtópicos menores ficam DENTRO do summary, não viram unidades separadas;
+- "order": numere sequencialmente a partir de 1 (a ordem final é recalculada pela posição real);
+- não invente conteúdo fora dos trechos.
+
+FORMATO DE SAÍDA: responda APENAS com JSON válido:
+{ "discourseUnits": [ {
+  "order": number,
+  "descriptiveTitle": string,
+  "summary": string,
+  "function": "${UNIT_FUNCTIONS.join("|")}",
+  "associatedThreads": [],
+  "scriptureReferences": [],
+  "relationToPrevious": "${RELATIONS_TO_PREVIOUS.join("|")}",
+  "relationToMainThesis": "${RELATIONS_TO_THESIS.join("|")}",
+  "perceivedOrigin": "${PERCEIVED_ORIGINS.join("|")}",
+  "spontaneityEvidence": string | null,
+  "integrationQuality": "${INTEGRATION_QUALITIES.join("|")}",
+  "startAnchor": "trecho literal curto do início",
+  "endAnchor": "trecho literal curto do fim"
+} ] }`;
+
+  const user = `PREGAÇÃO: ${opts.title}
+TESE PRINCIPAL JÁ IDENTIFICADA: ${opts.mainThesis}
+
+UNIDADES JÁ ACEITAS (para contexto — NÃO repetir):
+${opts.existingUnitsCompact}
+
+TRECHOS SEM REPRESENTAÇÃO (segmente cada um em macrounidades):
+${opts.gapExcerpts
+  .map((g) => `--- TRECHO ${g.index} (a partir do caractere ${g.startIndex}) ---\n${g.text}`)
+  .join("\n\n")}`;
+
+  return { system, user };
 }
 
 // Mapa estrutural COMPACTO (1 linha por unidade) para as etapas seguintes —

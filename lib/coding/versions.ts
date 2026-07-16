@@ -5,8 +5,8 @@
 export const STRUCTURE_PROMPT_VERSION = "structure-v1-fluid-discourse";
 export const INTERPRETATION_PROMPT_VERSION = "interpretation-v1-hermeneutic-homiletic";
 export const FORMATIVE_PROMPT_VERSION = "formative-v1-theological-health";
-export const EVIDENCE_PROMPT_VERSION = "evidence-v2-contiguous-quotes";
-export const AUDIT_STAGE_PROMPT_VERSION = "audit-v1-semantic-coherence";
+export const EVIDENCE_PROMPT_VERSION = "evidence-v3-semantic-proof";
+export const AUDIT_STAGE_PROMPT_VERSION = "audit-v2-suggestion-review";
 
 // Versão do pipeline completo (gravada em AnalysisRun.pipelineVersion e em
 // SermonAnalysis.pipelineVersion na projeção atual). Análises antigas de

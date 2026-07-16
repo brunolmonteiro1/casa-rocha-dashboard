@@ -111,6 +111,43 @@ export function parseFormativeResponse(raw: unknown):
   return { success: true, data: { ...base.data, ...extra.data }, normalizations: log };
 }
 
+// ── B2 — Complementação de scores ausentes/inválidos ────────────────────────
+// Reparo direcionado: pede APENAS os campos pendentes, preservando os válidos.
+export const FORMATIVE_COMPLETION_PROMPT_SUFFIX = "+score-completion-v1";
+
+export function buildScoreCompletionPrompt(input: {
+  title: string;
+  transcriptText: string;
+  structureMap: string;
+  pendingFields: { field: string; label: string; familyLabel: string; scale: string; rubricHint: string | null }[];
+}): { system: string; user: string } {
+  const catalog = input.pendingFields
+    .map((f) => `- "${f.field}" (${f.label}) — família ${f.familyLabel}; escala: ${f.scale}${f.rubricHint ? `; rubrica: ${f.rubricHint}` : ""}`)
+    .join("\n");
+  const system = `Você é um pesquisador de teologia pastoral completando a pontuação de UMA pregação. A codificação principal já existe, mas os campos abaixo vieram AUSENTES ou com tipo inválido. Sua única tarefa: pontuar exatamente ESTES campos.
+
+REGRAS:
+- cada campo recebe um inteiro 0–5 OU null explícito (null = não aplicável/não avaliável — nunca 0);
+- NUNCA omita nenhum dos campos pedidos: chave ausente invalida a resposta;
+- use apenas a transcrição e o mapa estrutural; não invente;
+- não repita campos que não foram pedidos.
+
+CAMPOS PENDENTES (pontue todos):
+${catalog}
+
+FORMATO DE SAÍDA: responda APENAS com JSON válido: { "scores": { "<campo>": 0-5 | null, … } }`;
+
+  const user = `PREGAÇÃO: ${input.title}
+
+MAPA ESTRUTURAL (Etapa A):
+${input.structureMap}
+
+TRANSCRIÇÃO COMPLETA:
+${input.transcriptText}`;
+
+  return { system, user };
+}
+
 function familyScales(): string {
   const order: ScoreFamily[] = ["presence", "quality", "applicability", "risk", "aggregate"];
   return order
