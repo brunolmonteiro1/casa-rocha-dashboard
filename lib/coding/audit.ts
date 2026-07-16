@@ -47,9 +47,23 @@ export async function auditCoding(sermonId: string, model: string): Promise<Audi
     return { ok: false, error: "só é possível auditar pregações já codificadas" };
   }
 
-  // Reconstrói a codificação a partir da última tentativa bem-sucedida.
+  // Pregação codificada pelo pipeline v3 tem auditoria própria (Etapa E) — esta
+  // auditoria v1 reconstruiria um fragmento de etapa e produziria parecer sem sentido.
+  const currentRun = await prisma.analysisRun.findFirst({
+    where: { sermonId, isCurrent: true },
+    select: { id: true },
+  });
+  if (currentRun) {
+    return {
+      ok: false,
+      error: "esta pregação foi codificada pelo pipeline v3 — a auditoria semântica (Etapa E) já roda em todo run; veja o parecer nas abas da pregação",
+    };
+  }
+
+  // Reconstrói a codificação a partir da última codificação COMPLETA (v1) —
+  // nunca de fragmentos de etapa do pipeline v3.
   const success = await prisma.codingAttempt.findFirst({
-    where: { sermonId, status: "SUCCESS", extractedJson: { not: null } },
+    where: { sermonId, status: "SUCCESS", extractedJson: { not: null }, attemptType: { in: ["INITIAL_CODING", "RETRY"] } },
     orderBy: { createdAt: "desc" },
     select: { extractedJson: true },
   });

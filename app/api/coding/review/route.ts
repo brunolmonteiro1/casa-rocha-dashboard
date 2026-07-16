@@ -22,6 +22,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "pregação sem análise para revisar" }, { status: 404 });
   }
 
+  // A5 (servidor): pregação com run v3 só é aprovável com o run CONCLUÍDO —
+  // impede aprovar uma projeção parcial/inconsistente.
+  if (action !== "reject") {
+    const currentRun = await prisma.analysisRun.findFirst({
+      where: { sermonId, isCurrent: true },
+      select: { status: true },
+    });
+    if (currentRun && currentRun.status !== "completed") {
+      return NextResponse.json(
+        { ok: false, error: `run atual não concluído (status: ${currentRun.status}) — aguarde ou recodifique antes de aprovar` },
+        { status: 409 }
+      );
+    }
+  }
+
   if (action === "reject") {
     await prisma.$transaction([
       prisma.sermonAnalysis.update({
@@ -47,6 +62,20 @@ export async function POST(req: NextRequest) {
     // Registra evento por score alterado (antes/depois) — BLUEPRINT v2 §20.2
     const prev = await prisma.sermonScores.findUnique({ where: { sermonId } });
     const prevRec = (prev as unknown as Record<string, number | null>) ?? {};
+
+    // A5 (servidor): nunca sobrescrever em massa scores numéricos com vazios —
+    // protege contra uma página que carregou selects vazios por engano.
+    const nullifying = Object.entries(clean).filter(([k, v]) => v === null && typeof prevRec[k] === "number");
+    if (nullifying.length > 5) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `${nullifying.length} scores numéricos seriam apagados de uma vez — recarregue a página; se a anulação for intencional, ajuste em lotes menores`,
+        },
+        { status: 409 }
+      );
+    }
+
     const events = Object.entries(clean)
       .filter(([k, v]) => (prevRec[k] ?? null) !== v)
       .map(([k, v]) => ({
@@ -62,7 +91,7 @@ export async function POST(req: NextRequest) {
       prisma.sermonScores.upsert({ where: { sermonId }, create: { sermonId, ...clean }, update: clean }),
       // Marca evidências ajustadas como revisão humana (proveniência)
       prisma.sermonEvidence.updateMany({
-        where: { sermonId, analysisMethod: { in: ["ai_coding", "ai_repair"] } },
+        where: { sermonId, analysisMethod: { in: ["ai_coding", "ai_repair", "ai_pipeline"] } },
         data: { analysisMethod: "human_review" },
       }),
       ...(events.length ? [prisma.humanReviewEvent.createMany({ data: events })] : []),

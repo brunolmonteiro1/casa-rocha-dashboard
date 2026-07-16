@@ -26,20 +26,61 @@ async function loadPipelineTabs(sermonId: string, transcript: string): Promise<P
   });
   if (!run || !run.formative) return null;
 
-  const [evidence, attempts, scoresRow, analysis] = await Promise.all([
+  const [evidence, allRuns, allAttempts, scoresRow, analysis] = await Promise.all([
     prisma.sermonEvidence.findMany({
       where: { analysisRunId: run.id },
       orderBy: { evidenceStartIndex: "asc" },
       select: { id: true, scoreField: true, scoreValue: true, evidenceQuote: true, analyticalComment: true, evidenceStartIndex: true, evidenceEndIndex: true },
     }),
-    prisma.codingAttempt.findMany({
-      where: { analysisRunId: run.id },
+    prisma.analysisRun.findMany({
+      where: { sermonId },
       orderBy: { createdAt: "desc" },
-      select: { id: true, attemptType: true, status: true, model: true, createdAt: true },
+      select: { id: true, status: true, isCurrent: true, pipelineVersion: true, totalTokens: true, totalCostUsd: true, createdAt: true, modelConfigurationJson: true },
+    }),
+    // Histórico completo da pregação (todos os runs + tentativas avulsas v1/auditorias)
+    prisma.codingAttempt.findMany({
+      where: { sermonId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, attemptType: true, status: true, model: true, createdAt: true, analysisRunId: true, openrouterMetaJson: true },
     }),
     prisma.sermonScores.findUnique({ where: { sermonId } }),
     prisma.sermonAnalysis.findUnique({ where: { sermonId }, select: { scoreMetadataJson: true } }),
   ]);
+
+  // Tokens/custo por chamada real, extraídos do meta do OpenRouter (H1/A3).
+  const attemptViews = allAttempts.map((a) => {
+    const meta = safeParse(a.openrouterMetaJson) as { total_tokens?: number; prompt_tokens?: number; completion_tokens?: number; cost?: number } | null;
+    const tokens = meta ? meta.total_tokens ?? (meta.prompt_tokens ?? 0) + (meta.completion_tokens ?? 0) : null;
+    return {
+      id: a.id,
+      attemptType: a.attemptType,
+      status: a.status,
+      model: a.model,
+      createdAt: a.createdAt.toISOString(),
+      analysisRunId: a.analysisRunId,
+      tokens: tokens || null,
+      costUsd: meta?.cost ?? null,
+    };
+  });
+  const runGroups = allRuns.map((r) => {
+    let defaultModelName: string | null = null;
+    try {
+      defaultModelName = (JSON.parse(r.modelConfigurationJson ?? "{}") as { default?: string }).default ?? null;
+    } catch { /* sem modelo legível */ }
+    return {
+      runId: r.id,
+      isCurrent: r.isCurrent,
+      status: r.status,
+      pipelineVersion: r.pipelineVersion,
+      model: defaultModelName,
+      totalTokens: r.totalTokens,
+      totalCostUsd: r.totalCostUsd,
+      createdAt: r.createdAt.toISOString(),
+      attempts: attemptViews.filter((a) => a.analysisRunId === r.id),
+    };
+  });
+  const looseAttempts = attemptViews.filter((a) => !a.analysisRunId).reverse();
+  const attempts = attemptViews.filter((a) => a.analysisRunId === run.id).reverse();
 
   const scores: Record<string, number | null> = {};
   const rec = (scoresRow ?? {}) as Record<string, unknown>;
@@ -80,7 +121,9 @@ async function loadPipelineTabs(sermonId: string, transcript: string): Promise<P
       endIndex: e.evidenceEndIndex,
     })),
     audit: auditJson,
-    attempts: attempts.map((a) => ({ id: a.id, attemptType: a.attemptType, status: a.status, model: a.model, createdAt: a.createdAt.toISOString() })),
+    attempts,
+    runGroups,
+    looseAttempts,
     transcript,
   };
 }

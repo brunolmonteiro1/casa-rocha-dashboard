@@ -92,11 +92,25 @@ export default function CodingPage() {
   }, [refresh, refreshQueue]);
 
   // Polling da fila (estado vive no servidor — a página pode ser fechada).
+  // Enquanto a fila trabalha, os contadores do topo (status) também são
+  // repuxados — sem isso ficavam congelados no valor do carregamento inicial.
   useEffect(() => {
     const active = queue && (queue.processing || queue.counts.queued > 0 || queue.counts.running > 0);
-    const interval = setInterval(refreshQueue, active ? 4000 : 15000);
+    const tick = () => {
+      refreshQueue();
+      if (active) refresh();
+    };
+    const interval = setInterval(tick, active ? 4000 : 15000);
     return () => clearInterval(interval);
-  }, [queue, refreshQueue]);
+  }, [queue, refreshQueue, refresh]);
+
+  // Ao esvaziar a fila (transição ativa → ociosa), um último refresh dos contadores.
+  const wasActiveRef = useRef(false);
+  useEffect(() => {
+    const active = Boolean(queue && (queue.processing || queue.counts.queued > 0 || queue.counts.running > 0));
+    if (wasActiveRef.current && !active) refresh();
+    wasActiveRef.current = active;
+  }, [queue, refresh]);
 
   // Enfileira pregações para o worker interno. Não segura o navegador: dispara e
   // o processamento continua no servidor mesmo se a aba for fechada.

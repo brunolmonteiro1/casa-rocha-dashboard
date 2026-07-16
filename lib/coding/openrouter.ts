@@ -10,7 +10,14 @@ export function hasApiKey(): boolean {
 export interface ChatResult {
   content: string;
   model: string;
-  usage?: { prompt_tokens?: number; completion_tokens?: number };
+  requestId?: string; // id da geração no OpenRouter (auditoria de custo)
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+    cost?: number;
+    prompt_tokens_details?: { cached_tokens?: number };
+  };
 }
 
 export async function chatCompletion(opts: {
@@ -26,6 +33,8 @@ export async function chatCompletion(opts: {
     model: opts.model,
     temperature: 0,
     response_format: { type: "json_object" },
+    // pede custo real e detalhes de cache na resposta (contabilização por chamada)
+    usage: { include: true },
     messages: [
       { role: "system", content: opts.system },
       { role: "user", content: opts.user },
@@ -64,7 +73,7 @@ export async function chatCompletion(opts: {
   const json = await res.json();
   const content: string | undefined = json?.choices?.[0]?.message?.content;
   if (!content) throw new Error(`Resposta sem conteúdo: ${JSON.stringify(json).slice(0, 300)}`);
-  return { content, model: json.model ?? opts.model, usage: json.usage };
+  return { content, model: json.model ?? opts.model, requestId: json.id, usage: json.usage };
 }
 
 // Extrai o objeto JSON da resposta, tolerando cercas ```json e texto ao redor.

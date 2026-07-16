@@ -1,19 +1,38 @@
 import { notFound } from "next/navigation";
-import ReviewForm from "@/components/coding/ReviewForm";
+import ReviewForm, { type ReviewIntegrity, type StageAuditSummary } from "@/components/coding/ReviewForm";
 import AuditButton from "@/components/coding/AuditButton";
 import { prisma } from "@/lib/db";
+import { INTERPRETATION_QUALITY_FIELDS, SCORE_FIELD_NAMES } from "@/lib/coding/score-fields";
 
 export const dynamic = "force-dynamic";
 
+const INTERP_FIELDS = new Set(INTERPRETATION_QUALITY_FIELDS.map((q) => q.field));
+
 export default async function ReviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+
+  // Run v3 atual (se existir): a revisão trabalha SEMPRE sobre ele.
+  const currentRun = await prisma.analysisRun.findFirst({
+    where: { sermonId: id, isCurrent: true },
+    select: {
+      id: true,
+      status: true,
+      totalTokens: true,
+      totalCostUsd: true,
+      formative: { select: { categoricalFieldsJson: true } },
+    },
+  });
+
   const sermon = await prisma.sermon.findUnique({
     where: { id },
     include: {
       analysis: true,
       scores: true,
       evidence: {
-        where: { analysisMethod: { in: ["ai_coding", "human_review"] } },
+        // v3: evidências do run atual + ajustes humanos; sem run: fluxo v1 completo.
+        where: currentRun
+          ? { OR: [{ analysisRunId: currentRun.id }, { analysisMethod: "human_review" }] }
+          : { analysisMethod: { in: ["ai_coding", "ai_repair", "ai_pipeline", "human_review"] } },
         orderBy: { evidenceStartIndex: "asc" },
       },
     },
@@ -31,6 +50,73 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
   if (sermon.scores) {
     for (const [k, v] of Object.entries(sermon.scores)) {
       if (k.endsWith("Score")) scores[k] = v as number | null;
+    }
+  }
+
+  // ── Integridade (A4/A5): a projeção exibida bate com o run atual? ─────────
+  let integrity: ReviewIntegrity | null = null;
+  let stageAudit: StageAuditSummary | null = null;
+  if (currentRun) {
+    let catScores: Record<string, number | null> | null = null;
+    try {
+      const cat = JSON.parse(currentRun.formative?.categoricalFieldsJson ?? "{}") as { scores?: Record<string, number | null> };
+      if (cat.scores && typeof cat.scores === "object") catScores = cat.scores;
+    } catch { /* categórico ilegível conta como inconsistência abaixo */ }
+
+    const missingKeys: string[] = [];
+    const mismatchFields: string[] = [];
+    for (const f of SCORE_FIELD_NAMES) {
+      if (INTERP_FIELDS.has(f)) continue; // vêm da Etapa B, não do categórico
+      if (!catScores || !(f in catScores)) {
+        missingKeys.push(f);
+        continue;
+      }
+      if ((scores[f] ?? null) !== (catScores[f] ?? null)) mismatchFields.push(f);
+    }
+
+    const realCalls = await prisma.codingAttempt.count({ where: { analysisRunId: currentRun.id } });
+    const numeric = SCORE_FIELD_NAMES.filter((f) => scores[f] != null).length;
+    integrity = {
+      runStatus: currentRun.status,
+      scoresLoaded: Boolean(sermon.scores),
+      expected: SCORE_FIELD_NAMES.length,
+      numeric,
+      nullCount: SCORE_FIELD_NAMES.length - numeric,
+      missingKeys,
+      mismatchFields,
+      evidenceCount: sermon.evidence.length,
+      realCalls,
+      totalCostUsd: currentRun.totalCostUsd,
+    };
+
+    // Parecer da Etapa E persistido neste run (substitui a auditoria v1 na revisão)
+    const auditAttempt = await prisma.codingAttempt.findFirst({
+      where: { analysisRunId: currentRun.id, attemptType: "AUDIT", status: "SUCCESS" },
+      orderBy: { createdAt: "desc" },
+      select: { extractedJson: true, model: true },
+    });
+    if (auditAttempt?.extractedJson) {
+      try {
+        const a = JSON.parse(auditAttempt.extractedJson) as {
+          auditStatus?: string;
+          confidenceAfterAudit?: string;
+          needsHumanReview?: boolean;
+          reviewReason?: string;
+          issues?: { severity?: string; field?: string; description?: string; message?: string }[];
+        };
+        stageAudit = {
+          model: auditAttempt.model,
+          auditStatus: a.auditStatus ?? "?",
+          confidence: a.confidenceAfterAudit ?? "?",
+          needsHumanReview: Boolean(a.needsHumanReview),
+          reviewReason: a.reviewReason ?? null,
+          issues: (a.issues ?? []).map((i) => ({
+            severity: i.severity ?? "medium",
+            field: i.field ?? "",
+            description: i.description ?? i.message ?? "",
+          })),
+        };
+      } catch { /* sem parecer legível — o painel indica ausência */ }
     }
   }
 
@@ -77,8 +163,11 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
         scoreValue: e.scoreValue,
       }))}
       nextId={next?.sermonId ?? null}
+      integrity={integrity}
+      stageAudit={stageAudit}
     />
-    <AuditButton sermonId={sermon.id} />
+    {/* Auditoria v1 sob demanda: só para pregações SEM run v3 (o v3 tem a Etapa E). */}
+    {!currentRun && <AuditButton sermonId={sermon.id} />}
     </div>
   );
 }

@@ -34,8 +34,33 @@ export interface PipelineTabsData {
   }[];
   evidence: { id: string; scoreField: string; scoreValue: number | null; quote: string; comment: string | null; startIndex: number | null; endIndex: number | null }[];
   audit: Json | null;
-  attempts: { id: string; attemptType: string; status: string; model: string; createdAt: string }[];
+  attempts: AttemptView[];
+  runGroups: RunGroup[];
+  looseAttempts: AttemptView[];
   transcript: string;
+}
+
+export interface AttemptView {
+  id: string;
+  attemptType: string;
+  status: string;
+  model: string;
+  createdAt: string;
+  analysisRunId?: string | null;
+  tokens?: number | null;
+  costUsd?: number | null;
+}
+
+export interface RunGroup {
+  runId: string;
+  isCurrent: boolean;
+  status: string;
+  pipelineVersion: string | null;
+  model: string | null;
+  totalTokens: number | null;
+  totalCostUsd: number | null;
+  createdAt: string;
+  attempts: AttemptView[];
 }
 
 const TABS = [
@@ -297,16 +322,63 @@ export default function SermonPipelineTabs({ data }: { data: PipelineTabsData })
         )}
 
         {tab === "Histórico" && (
-          <ul className="text-sm space-y-1">
-            {data.attempts.map((a) => (
-              <li key={a.id} className="flex items-center gap-2 border-b border-hairline last:border-0 py-1">
-                <span>{a.status === "SUCCESS" ? "✅" : "❌"}</span>
-                <span className="flex-1">{a.attemptType.toLowerCase()} <span className="text-muted">· {a.status}</span></span>
-                <span className="text-xs text-muted font-mono">{a.model}</span>
-                <span className="text-xs text-muted">{a.createdAt.slice(0, 16).replace("T", " ")}</span>
-              </li>
+          <div className="space-y-4">
+            {data.runGroups.map((g) => (
+              <details key={g.runId} open={g.isCurrent} className="rounded-lg border border-hairline">
+                <summary className="cursor-pointer px-3 py-2 text-sm flex flex-wrap items-center gap-2">
+                  <span className="font-medium">
+                    {g.isCurrent ? "Run atual" : "Run anterior"} · {g.pipelineVersion ?? "v?"}
+                  </span>
+                  {g.model && <span className="text-xs font-mono text-muted">{g.model}</span>}
+                  <span className="text-xs text-muted">· {g.status}</span>
+                  {g.totalTokens != null && (
+                    <span className="text-xs text-muted">
+                      · {g.totalTokens.toLocaleString("pt-BR")} tokens{g.totalCostUsd != null ? ` · US$${g.totalCostUsd.toFixed(3)}` : ""}
+                    </span>
+                  )}
+                  <span className="text-xs text-muted">· {g.createdAt.slice(0, 16).replace("T", " ")}</span>
+                </summary>
+                <ul className="text-sm space-y-1 px-3 pb-2">
+                  {g.attempts.map((a) => (
+                    <li key={a.id} className="flex items-center gap-2 border-b border-hairline last:border-0 py-1">
+                      <span>{a.status === "SUCCESS" ? "✅" : "❌"}</span>
+                      <span className="flex-1">{a.attemptType.toLowerCase()} <span className="text-muted">· {a.status}</span></span>
+                      {a.tokens != null && (
+                        <span className="text-xs text-muted">
+                          {a.tokens.toLocaleString("pt-BR")} tok{a.costUsd != null ? ` · $${a.costUsd.toFixed(3)}` : ""}
+                        </span>
+                      )}
+                      <span className="text-xs text-muted font-mono">{a.model}</span>
+                      <span className="text-xs text-muted">{a.createdAt.slice(11, 16)}</span>
+                    </li>
+                  ))}
+                  {g.attempts.length === 0 && <li className="text-xs text-muted py-1">sem tentativas registradas</li>}
+                </ul>
+              </details>
             ))}
-          </ul>
+            {data.looseAttempts.length > 0 && (
+              <details className="rounded-lg border border-hairline">
+                <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                  Tentativas avulsas (fluxo v1 / auditorias sob demanda) · {data.looseAttempts.length}
+                </summary>
+                <ul className="text-sm space-y-1 px-3 pb-2">
+                  {data.looseAttempts.map((a) => (
+                    <li key={a.id} className="flex items-center gap-2 border-b border-hairline last:border-0 py-1">
+                      <span>{a.status === "SUCCESS" ? "✅" : "❌"}</span>
+                      <span className="flex-1">{a.attemptType.toLowerCase()} <span className="text-muted">· {a.status}</span></span>
+                      {a.tokens != null && (
+                        <span className="text-xs text-muted">
+                          {a.tokens.toLocaleString("pt-BR")} tok{a.costUsd != null ? ` · $${a.costUsd.toFixed(3)}` : ""}
+                        </span>
+                      )}
+                      <span className="text-xs text-muted font-mono">{a.model}</span>
+                      <span className="text-xs text-muted">{a.createdAt.slice(0, 16).replace("T", " ")}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
         )}
       </div>
 

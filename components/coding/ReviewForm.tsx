@@ -18,12 +18,39 @@ interface EvidenceItem {
   scoreValue: number | null;
 }
 
+// Integridade da cadeia run → projeção → página (A4/A5): a aprovação só é
+// liberada quando o que está na tela comprovadamente reflete o run atual.
+export interface ReviewIntegrity {
+  runStatus: string; // running | completed | failed | superseded
+  scoresLoaded: boolean;
+  expected: number;
+  numeric: number;
+  nullCount: number;
+  missingKeys: string[];
+  mismatchFields: string[];
+  evidenceCount: number;
+  realCalls: number;
+  totalCostUsd: number | null;
+}
+
+// Parecer persistido da Etapa E do run atual (auditoria semântica do pipeline).
+export interface StageAuditSummary {
+  model: string;
+  auditStatus: string;
+  confidence: string;
+  needsHumanReview: boolean;
+  reviewReason: string | null;
+  issues: { severity: string; field: string; description: string }[];
+}
+
 export default function ReviewForm({
   sermon,
   analysis,
   scores: initialScores,
   evidence,
   nextId,
+  integrity = null,
+  stageAudit = null,
 }: {
   sermon: { id: string; title: string; series: string | null; year: number | null; youtubeUrl: string | null; transcriptText: string };
   analysis: {
@@ -50,6 +77,8 @@ export default function ReviewForm({
   scores: Record<string, number | null>;
   evidence: EvidenceItem[];
   nextId: string | null;
+  integrity?: ReviewIntegrity | null;
+  stageAudit?: StageAuditSummary | null;
 }) {
   const router = useRouter();
   const [scores, setScores] = useState(initialScores);
@@ -120,6 +149,22 @@ export default function ReviewForm({
   const fieldLabel = (field: string) =>
     SCORE_FIELDS.find((f) => f.field === field)?.label ?? field;
 
+  // A5: motivos que bloqueiam a aprovação (dados exibidos ≠ run atual).
+  const blockReasons: string[] = [];
+  if (integrity) {
+    if (!integrity.scoresLoaded) blockReasons.push("scores não carregados do banco");
+    if (integrity.missingKeys.length > 0)
+      blockReasons.push(`${integrity.missingKeys.length} campo(s) de score ausentes no run (chave ausente ≠ null)`);
+    if (integrity.mismatchFields.length > 0)
+      blockReasons.push(`projeção divergente do run em: ${integrity.mismatchFields.slice(0, 4).join(", ")}${integrity.mismatchFields.length > 4 ? "…" : ""}`);
+    if (integrity.runStatus !== "completed")
+      blockReasons.push(`run atual não concluído (status: ${integrity.runStatus})`);
+  }
+  const approveBlocked = blockReasons.length > 0;
+
+  const auditApprovedWithCaveat =
+    stageAudit && stageAudit.auditStatus === "approved" && (analysis.needsHumanReview || stageAudit.needsHumanReview);
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -139,7 +184,12 @@ export default function ReviewForm({
             placeholder="seu nome (revisor)"
             className="rounded-lg border border-hairline bg-surface px-2 py-1.5 text-sm w-40"
           />
-          <button onClick={() => act("approve")} disabled={busy} className="rounded-lg bg-foreground text-background px-3 py-1.5 text-sm disabled:opacity-40">
+          <button
+            onClick={() => act("approve")}
+            disabled={busy || approveBlocked}
+            title={approveBlocked ? `Aprovação bloqueada: ${blockReasons.join("; ")}` : undefined}
+            className="rounded-lg bg-foreground text-background px-3 py-1.5 text-sm disabled:opacity-40"
+          >
             {dirty ? "Salvar ajustes e aprovar" : "Aprovar"}
           </button>
           <button onClick={() => act("reject")} disabled={busy} className="rounded-lg border border-hairline px-3 py-1.5 text-sm">
@@ -149,6 +199,62 @@ export default function ReviewForm({
       </div>
 
       {error && <p className="text-sm text-red-700">{error}</p>}
+
+      {/* Painel de integridade run → projeção → tela (A4/A5) */}
+      {integrity && (
+        <div
+          className={`rounded-xl border p-3 text-xs flex flex-wrap items-center gap-x-4 gap-y-1 ${
+            approveBlocked ? "border-red-200 bg-red-50 text-red-900" : "border-hairline bg-surface text-secondary"
+          }`}
+        >
+          <span className="font-medium">Integridade do run atual:</span>
+          <span>{integrity.numeric} scores numéricos</span>
+          <span>{integrity.nullCount} null (não aplicável)</span>
+          <span className={integrity.missingKeys.length ? "font-medium text-red-700" : ""}>
+            {integrity.missingKeys.length} ausentes
+          </span>
+          <span>{integrity.evidenceCount} evidência(s) validada(s)</span>
+          <span>{integrity.realCalls} chamada(s) de IA{integrity.totalCostUsd != null ? ` · ~US$${integrity.totalCostUsd.toFixed(2)}` : ""}</span>
+          <span>run: {integrity.runStatus}</span>
+          {approveBlocked && (
+            <span className="basis-full font-medium">
+              ⚠ Aprovação bloqueada: {blockReasons.join("; ")}. Recarregue a página; se persistir, recodifique ou use o reparo.
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Parecer da auditoria semântica (Etapa E) do run atual */}
+      {stageAudit && (
+        <div className="rounded-xl border border-hairline bg-surface p-3 text-xs space-y-1">
+          <p>
+            <span className="font-medium">Auditoria do pipeline (Etapa E · {stageAudit.model}):</span>{" "}
+            <strong className={stageAudit.auditStatus === "approved" ? "text-green-700" : "text-amber-700"}>
+              {auditApprovedWithCaveat ? "aprovada com ressalvas" : stageAudit.auditStatus}
+            </strong>{" "}
+            · confiança {stageAudit.confidence}
+          </p>
+          {auditApprovedWithCaveat && (
+            <p className="text-amber-800">
+              A auditoria não acrescentou novos alertas, mas a revisão humana obrigatória já sinalizada permanece.
+            </p>
+          )}
+          {stageAudit.reviewReason && <p className="text-muted">{stageAudit.reviewReason}</p>}
+          {stageAudit.issues.length > 0 && (
+            <ul className="list-disc pl-4 space-y-0.5">
+              {stageAudit.issues.slice(0, 6).map((i, n) => (
+                <li key={n}>
+                  <span className={i.severity === "high" ? "text-red-700" : i.severity === "low" ? "text-muted" : "text-amber-700"}>
+                    [{i.severity}]
+                  </span>{" "}
+                  {i.field ? `${fieldLabel(i.field)}: ` : ""}{i.description}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-[11px] text-muted">A auditoria apenas relata — nenhum score é alterado automaticamente.</p>
+        </div>
+      )}
 
       <div className="grid lg:grid-cols-2 gap-4">
         {/* ESQUERDA: transcrição com destaques */}
@@ -222,6 +328,7 @@ export default function ReviewForm({
             <h2 className="text-sm font-medium text-secondary mb-2">
               Scores 0–5 {dirty && <span className="text-amber-700">(ajustados — serão salvos como revisão humana)</span>}
             </h2>
+            <p className="text-[11px] text-muted mb-2">“n/a” = null (não aplicável) — nunca é convertido em 0.</p>
             <div className="space-y-3 max-h-[40vh] overflow-y-auto pr-1">
               {byAxis.map(([axis, fields]) => (
                 <div key={axis}>
@@ -235,9 +342,9 @@ export default function ReviewForm({
                           onChange={(e) =>
                             setScores((s) => ({ ...s, [f.field]: e.target.value === "" ? null : Number(e.target.value) }))
                           }
-                          className="rounded border border-hairline bg-background px-1 py-0.5 w-14"
+                          className="rounded border border-hairline bg-background px-1 py-0.5 w-16"
                         >
-                          <option value="">—</option>
+                          <option value="">n/a</option>
                           {[0, 1, 2, 3, 4, 5].map((n) => (
                             <option key={n} value={n}>{n}</option>
                           ))}

@@ -118,6 +118,8 @@ export async function repairEvidence(attemptId: string, model: string): Promise<
         status,
         promptVersion: PROMPT_VERSION,
         schemaVersion: SCHEMA_VERSION,
+        // custo/tokens da chamada de reparo, quando houve chamada (H1)
+        openrouterMetaJson: repairRaw?.usage ? JSON.stringify({ ...repairRaw.usage, requestId: repairRaw.requestId }) : null,
         ...extras,
       },
     });

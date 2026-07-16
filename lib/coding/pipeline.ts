@@ -177,7 +177,9 @@ export async function runStructureStage(runId: string, modelOverride?: string): 
     await failRun(runId, `estrutura: ${msg}`);
     return { ok: false, runId, stage: "structure", error: msg };
   }
-  const meta = raw.usage ? JSON.stringify(raw.usage) : null;
+  const meta = raw.usage ? JSON.stringify({ ...raw.usage, requestId: raw.requestId }) : null;
+  // Toda chamada real conta no total do run — mesmo que o parse falhe depois (H1).
+  await accumulateUsage(runId, raw.usage as Usage);
 
   let extracted: unknown;
   try {
@@ -244,7 +246,6 @@ export async function runStructureStage(runId: string, modelOverride?: string): 
       durationMs: Date.now() - startedAt,
     },
   });
-  await accumulateUsage(runId, raw.usage as Usage);
   await prisma.analysisRun.update({ where: { id: runId }, data: { currentStage: "interpretation" } });
 
   return { ok: true, runId, stage: "structure", attemptId };
@@ -285,7 +286,9 @@ async function stageCall(opts: {
     await failRun(opts.runId, `${opts.stage}: ${msg}`);
     return { ok: false, error: msg };
   }
-  const meta = raw.usage ? JSON.stringify(raw.usage) : null;
+  const meta = raw.usage ? JSON.stringify({ ...raw.usage, requestId: raw.requestId }) : null;
+  // Toda chamada real conta no total do run — mesmo que o parse falhe depois (H1).
+  await accumulateUsage(opts.runId, raw.usage as Usage);
   let extracted: unknown;
   try {
     extracted = extractJson(raw.content);
@@ -393,7 +396,6 @@ export async function runInterpretationStage(runId: string, modelOverride?: stri
       durationMs: Date.now() - startedAt,
     },
   });
-  await accumulateUsage(runId, call.raw.usage as Usage);
   await prisma.analysisRun.update({ where: { id: runId }, data: { currentStage: "formative" } });
 
   return { ok: true, runId, stage: "interpretation", attemptId };
@@ -505,7 +507,6 @@ export async function runFormativeStage(runId: string, modelOverride?: string): 
       durationMs: Date.now() - startedAt,
     },
   });
-  await accumulateUsage(runId, call.raw.usage as Usage);
   await prisma.analysisRun.update({ where: { id: runId }, data: { currentStage: "evidence" } });
 
   return { ok: true, runId, stage: "formative", attemptId };
@@ -580,7 +581,6 @@ export async function runEvidenceStage(runId: string, modelOverride?: string): P
         openrouterMetaJson: call.meta,
       },
     });
-    await accumulateUsage(runId, call.raw.usage as Usage);
     collected.push(...parsed.data.evidences);
   }
 
@@ -830,7 +830,6 @@ export async function runAuditStage(runId: string, modelOverride?: string): Prom
       openrouterMetaJson: call.meta,
     },
   });
-  await accumulateUsage(runId, call.raw.usage as Usage);
 
   // A auditoria NUNCA altera scores — apenas eleva needsHumanReview e anota o
   // parecer. O run é finalizado (completed / done).
