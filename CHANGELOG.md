@@ -4,6 +4,55 @@ Registro das mudanças relevantes. Datas no formato AAAA-MM-DD.
 
 ## [Não lançado]
 
+### Commits 9/10 — Dashboards agregados v3 + adaptação do Master (2026-07-17)
+
+Fecha a pendência da Rodada H (dashboards sobre o pipeline v3 e diagnóstico
+master). A camada de agregação passou a ser **família-consciente** de ponta a
+ponta e o corpus misto v1×v3 ficou visível. Branch de trabalho
+`claude/casa-rocha-v3-stabilization-87iigm` (continuação de
+`fix/v3-pilot-stabilization`).
+
+- **Camada compartilhada (`lib/aggregates.ts`)**: `average()` respeita
+  `FAMILY_SEMANTICS` — presença/aplicabilidade usam `mean_present` (0=ausente
+  fica fora; presença e cobertura reportadas em `presentCount`/`codedCount`),
+  qualidade/agregado usam `mean_nonnull` (null nunca vira 0), risco entra com 0
+  real mas nunca compõe média de eixo. `getCodedScores` traz `pipelineVersion`
+  e `scoreMetadataJson`. `pipelineBreakdown()` expõe a composição v1×v3 e a flag
+  de corpus misto. Tensões: cada lado é família-consciente e ignora campos de
+  risco (bump `tensions-v2-family-aware`).
+- **Agregação de corpus por eixo (`derived-scores.ts`)**:
+  `deriveCorpusAxisPanels()` — média, entre pregações, do painel derivado
+  individual (presentes × top-3 × amplitude × holístico da IA). Nunca média
+  simples dos componentes (decisão irreversível #3); riscos fora por construção.
+- **Nova página `/dashboard/homiletica`**: consome os campos de QUALIDADE do
+  Eixo 1 e da Etapa B do pipeline (`INTERPRETATION_QUALITY_FIELDS`, até aqui
+  órfãos de agregação), com distribuição 1–5, `n` honesto (pregações v1 não
+  pontuam a Etapa B) e drill-down por pregação. `familyOf()` passou a conhecer
+  esses campos.
+- **Dashboards existentes**: Equilíbrio ganhou o painel derivado por eixo do
+  corpus; Pastoral e Ortodoxia separam **presença** de **média entre presentes**
+  (funil, diaconia, ranking doutrinário, heatmap por média entre presentes);
+  todas as páginas agregadas e os relatórios exibem o badge de composição
+  v1×v3 (`PipelineVersionBadge`).
+- **Evidências**: filtro e rótulo de `evidenceBasis`, método `ai_pipeline`
+  reconhecido no badge, link ao `AnalysisRun` de origem (âncora `#historico`).
+- **Relatório executivo (`lib/report.ts`)**: forças com presença explícita;
+  oportunidade = **presença baixa recorrente** (não média baixa); doutrinas e
+  funil com presença separada da média; breakdown de pipeline no cabeçalho;
+  helpers G1 (`coverageLevel`, `COVERAGE_LABELS`) exportados e reusados.
+- **Master (`lib/diagnostics`)**: cards com família + presença; painéis
+  derivados por eixo no payload; `blindSpots` **determinísticos** a partir do
+  `gap_analysis` da Etapa C agregado sob G3 (`gap-hypotheses.ts` — recorrência
+  mínima; sempre hipótese, nunca acusação); snippets só de **evidência
+  validada** (localizada na transcrição ou revisada) com `evidenceBasis`/run;
+  contadores `needsHumanReview`/reparos passam a respeitar os filtros
+  `year`/`series`; rótulo de cobertura G1 e nota de corpus misto. Bumps
+  `master-calc-v2-derived-panels` e `master-prompt-v2-derived-coverage` (regras
+  17–20); o schema rejeita `blindSpots` inventados sem `gapHypotheses`.
+- **Testes**: `aggregates.test.ts` e `gap-hypotheses.test.ts` novos; `master`
+  atualizado ao payload v2. Total **132 testes vitest**; `tsc --noEmit` e
+  `npm run build` limpos.
+
 ### Rodada I — Estabilização do pipeline v3 + benchmark econômico (2026-07-16)
 
 Motivação: os testes reais (Sonnet ~US$0,94/pregação com qualidade; DeepSeek V3
