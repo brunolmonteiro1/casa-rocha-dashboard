@@ -7,6 +7,7 @@
 
 import { prisma } from "@/lib/db";
 import { chatCompletion, extractJson } from "@/lib/coding/openrouter";
+import { formatGapHypothesis } from "./gap-hypotheses";
 import { buildMasterPayload, type MasterFilters, type MasterPayload } from "./master-aggregate";
 import { buildMasterSystemPrompt, buildMasterUserPrompt, MASTER_PROMPT_VERSION } from "./masterPrompt";
 import { MasterReportSchema, validateMasterReport, type MasterReport } from "./masterSchema";
@@ -39,11 +40,13 @@ function deterministicReport(payload: MasterPayload): MasterReport {
     internalReading: t.internalReading,
     recommendedAction: t.suggestedAction,
   }));
+  const coverageNote = ` Cobertura: ${payload.coverage.label}${payload.pipeline.mixed ? "; corpus com versões de pipeline misturadas (v1×v3)" : ""}.`;
   return MasterReportSchema.parse({
     executiveDiagnosis:
-      active.length > 0
+      (active.length > 0
         ? `Sobre ${d.usedForMetrics} pregações codificadas (${d.reviewed} revisadas), o detector determinístico ativou ${active.length} tensão(ões): ${active.map((t) => t.title).join("; ")}. Números calculados; leitura a validar com revisão humana.`
-        : `Sobre ${d.usedForMetrics} pregações codificadas (${d.reviewed} revisadas), nenhuma tensão ultrapassou os limiares configurados (${payload.tensions.version}). Ampliar a cobertura revisada antes de conclusões.`,
+        : `Sobre ${d.usedForMetrics} pregações codificadas (${d.reviewed} revisadas), nenhuma tensão ultrapassou os limiares configurados (${payload.tensions.version}). Ampliar a cobertura revisada antes de conclusões.`) +
+      coverageNote,
     datasetSummary: {
       totalDenominator: d.totalInFilter,
       reviewedCount: d.reviewed,
@@ -52,7 +55,9 @@ function deterministicReport(payload: MasterPayload): MasterReport {
     },
     hardFindings,
     mainTensions: active.map((t) => `${t.title} — ${t.internalReading}`),
-    blindSpots: [],
+    // Pontos cegos DETERMINÍSTICOS: gap_analysis agregado sob G3 (recorrência
+    // mínima; sempre hipótese; ausência pontual não entra).
+    blindSpots: payload.gapHypotheses.map(formatGapHypothesis),
     confirmedData: payload.cards.filter((c) => c.value != null).map((c) => `${c.label}: ${c.value} (n=${c.n}, ${c.provenance})`),
     strongHypotheses: active.map((t) => t.internalReading),
     pastoralRisks: payload.cards

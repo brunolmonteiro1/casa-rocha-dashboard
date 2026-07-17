@@ -9,8 +9,17 @@ import ModelSelector from "@/components/coding/ModelSelector";
 
 type Hardness = "MODERATE" | "DIRECT" | "VERY_DIRECT";
 
-interface Card { key: string; label: string; value: number | null; n: number; provenance: string }
+interface Card {
+  key: string; label: string; value: number | null; n: number;
+  presentCount: number; codedCount: number; family: string; provenance: string;
+}
 interface Gap { key: string; label: string; value: number | null; a: string; b: string }
+interface CorpusMetric { value: number | null; n: number }
+interface DerivedPanel {
+  aggregateField: string; sermons: number; totalComponents: number;
+  presentMean: CorpusMetric; top3Mean: CorpusMetric; breadthMean: CorpusMetric; holisticMean: CorpusMetric;
+}
+interface GapHypothesis { theme: string; count: number; denominator: number }
 interface Tension {
   id: string; title: string; active: boolean; formula: string;
   highLabel: string; lowLabel: string; highValue: number | null; lowValue: number | null;
@@ -21,6 +30,7 @@ interface Snippet {
   sermonId: string; title: string; series: string | null; year: number | null;
   scoreField: string; scoreValue: number | null; quote: string; comment: string | null;
   method: string; confidence: string | null; reviewed: boolean;
+  basis: string | null; runId: string | null;
 }
 interface Payload {
   denominators: {
@@ -28,13 +38,25 @@ interface Payload {
     usedForMetrics: number; needsHumanReview: number; pendingRepairSuggestions: number;
   };
   provenanceNote: string;
+  coverage: { level: string; label: string };
+  pipeline: { total: number; v3: number; v1: number; other: number; mixed: boolean };
   cards: Card[];
+  derivedPanels: DerivedPanel[];
   gaps: Gap[];
   tensions: { version: string; tensions: Tension[] };
+  gapHypotheses: GapHypothesis[];
   snippets: Snippet[];
   reviewedCoverage: number;
   limitations: string[];
 }
+
+const AGG_LABELS: Record<string, string> = {
+  biblicalHealthScore: "Saúde bíblica",
+  orthodoxyScore: "Ortodoxia",
+  orthopraxyScore: "Ortopraxia",
+  spiritualityScore: "Espiritualidade",
+  pastoralHealthScore: "Saúde pastoral",
+};
 interface ReportRow {
   id: string; createdAt: string; source: string; model: string | null; hardnessLevel: string;
   status: string; reviewedOnly: boolean; includesPreliminaryData: boolean;
@@ -195,20 +217,62 @@ export default function MasterView() {
           </section>
           <p className="text-[11px] text-muted -mt-3">
             Proveniência do conjunto: <strong>{payload!.provenanceNote}</strong> · cobertura revisada{" "}
-            {(payload!.reviewedCoverage * 100).toFixed(0)}%
+            {(payload!.reviewedCoverage * 100).toFixed(0)}% · cobertura do corpus:{" "}
+            <strong>{payload!.coverage.label}</strong> · pipeline:{" "}
+            {payload!.pipeline.v3 > 0 && <>v3 ×{payload!.pipeline.v3} </>}
+            {payload!.pipeline.v1 > 0 && <>v1 ×{payload!.pipeline.v1} </>}
+            {payload!.pipeline.mixed && <strong className="text-amber-700">— corpus misto</strong>}
           </p>
 
           {/* Cards (§31) */}
           <section className="rounded-xl border border-hairline bg-surface p-4">
-            <h2 className="text-sm font-medium text-secondary mb-3">Métricas agregadas</h2>
+            <h2 className="text-sm font-medium text-secondary mb-1">Métricas agregadas</h2>
+            <p className="text-[11px] text-muted mb-3">
+              Campos de presença: média SÓ entre pregações onde o tema aparece — presença
+              ("presente em X de Y") e intensidade são sinais distintos. Riscos ficam fora de
+              qualquer média de eixo.
+            </p>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {payload!.cards.map((c) => (
                 <div key={c.key} className="rounded-lg border border-hairline p-3">
                   <div className="text-lg font-semibold tabular-nums">{c.value ?? "—"}</div>
                   <div className="text-[11px] text-secondary leading-tight">{c.label}</div>
-                  <div className="text-[10px] text-muted mt-0.5">n={c.n} · {c.provenance}</div>
+                  <div className="text-[10px] text-muted mt-0.5">
+                    {c.family === "presence" || c.family === "applicability"
+                      ? `presente em ${c.presentCount} de ${c.codedCount}`
+                      : `n=${c.n}`}{" "}
+                    · {c.family} · {c.provenance}
+                  </div>
                 </div>
               ))}
+            </div>
+
+            <h3 className="text-xs font-medium text-secondary mt-4 mb-1">
+              Eixos agregados — painel derivado (nunca média simples)
+            </h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-[11px] text-muted border-b border-hairline">
+                    <th className="py-1 pr-2 font-medium">Eixo</th>
+                    <th className="py-1 pr-2 font-medium">Média dos presentes</th>
+                    <th className="py-1 pr-2 font-medium">Top-3</th>
+                    <th className="py-1 pr-2 font-medium">Amplitude (≥3)</th>
+                    <th className="py-1 font-medium">Holístico IA</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payload!.derivedPanels.map((p) => (
+                    <tr key={p.aggregateField} className="border-b border-hairline last:border-0">
+                      <td className="py-1 pr-2">{AGG_LABELS[p.aggregateField] ?? p.aggregateField}</td>
+                      <td className="py-1 pr-2 tabular-nums">{p.presentMean.value ?? "—"} <span className="text-muted">(n={p.presentMean.n})</span></td>
+                      <td className="py-1 pr-2 tabular-nums">{p.top3Mean.value ?? "—"} <span className="text-muted">(n={p.top3Mean.n})</span></td>
+                      <td className="py-1 pr-2 tabular-nums">{p.breadthMean.value != null ? `${p.breadthMean.value} de ${p.totalComponents}` : "—"}</td>
+                      <td className="py-1 tabular-nums">{p.holisticMean.value ?? "—"} <span className="text-muted">(n={p.holisticMean.n})</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
             <div className="mt-3 flex flex-wrap gap-3">
               {payload!.gaps.map((g) => (
@@ -259,6 +323,32 @@ export default function MasterView() {
             )}
           </section>
 
+          {/* Hipóteses de lacuna (gap_analysis agregado sob G3) */}
+          <section className="rounded-xl border border-hairline bg-surface p-4">
+            <h2 className="text-sm font-medium text-secondary mb-1">Hipóteses de lacuna formativa (pontos cegos)</h2>
+            <p className="text-[11px] text-muted mb-2">
+              Agregado determinístico do gap_analysis da Etapa C (pipeline v3), com recorrência mínima
+              (regras G3): tema registrado como "não desenvolvido" em poucas pregações NÃO entra. Sempre
+              hipótese a validar — nunca acusação.
+            </p>
+            {payload!.gapHypotheses.length === 0 ? (
+              <p className="text-sm text-muted">
+                Nenhum tema recorrente o suficiente no conjunto atual (ou sem análises v3 com gap_analysis).
+              </p>
+            ) : (
+              <ul className="text-sm space-y-1">
+                {payload!.gapHypotheses.map((g) => (
+                  <li key={g.theme}>
+                    • <strong>{g.theme}</strong>{" "}
+                    <span className="text-muted text-xs">
+                      — não desenvolvido em {g.count} de {g.denominator} pregações codificadas
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
           {/* Painel de evidências (§34) */}
           <section className="rounded-xl border border-hairline bg-surface p-4">
             <h2 className="text-sm font-medium text-secondary mb-2">
@@ -275,6 +365,8 @@ export default function MasterView() {
                       <span className="font-medium text-secondary">{s.title}</span>
                       <span>· {s.scoreField} = {s.scoreValue}</span>
                       <span>· {s.method}{s.reviewed ? " · revisado" : ""}</span>
+                      {s.basis && <span>· base: {s.basis}</span>}
+                      {s.runId && <span className="font-mono">· run {s.runId.slice(-6)}</span>}
                     </div>
                     <p className="text-xs mt-0.5 italic">“{s.quote}”</p>
                     {s.comment && <p className="text-[11px] text-muted mt-0.5">{s.comment}</p>}

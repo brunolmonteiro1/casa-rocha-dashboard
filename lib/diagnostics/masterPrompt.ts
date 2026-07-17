@@ -4,7 +4,10 @@
 
 import type { MasterPayload } from "./master-aggregate";
 
-export const MASTER_PROMPT_VERSION = "master-prompt-v1";
+// v2: payload com painéis derivados por eixo (nunca média simples), hipóteses de
+// lacuna determinísticas (gap_analysis sob G3), rótulo de cobertura G1 e
+// composição v1×v3 — com regras correspondentes (17–20).
+export const MASTER_PROMPT_VERSION = "master-prompt-v2-derived-coverage";
 
 const HARDNESS_LANGUAGE: Record<MasterPayload["filters"]["hardness"], string> = {
   MODERATE:
@@ -31,7 +34,11 @@ const RULES = `Regras:
 13. Não declare causalidade quando os dados mostram apenas associação discursiva.
 14. Não trate ausência de tema no corpus como prova de ausência absoluta no ministério.
 15. Use APENAS os números, tensões e snippets do payload. Não cite dado que não foi enviado.
-16. sourceIds e textualEvidence devem referenciar apenas snippets presentes no payload.`;
+16. sourceIds e textualEvidence devem referenciar apenas snippets presentes no payload.
+17. Cards de PRESENÇA: o valor é a média SÓ entre pregações onde o tema aparece; leia sempre junto com presentCount/codedCount ("presente em X de Y"). Presença baixa e média baixa são achados DIFERENTES.
+18. Eixos agregados: leia pelo derivedPanels (média dos presentes × top-3 × amplitude × holístico) — nunca trate o agregado como média simples de componentes.
+19. blindSpots: use EXCLUSIVAMENTE os itens de gapHypotheses (já filtrados por recorrência mínima) e sempre como hipótese. Se gapHypotheses estiver vazio, blindSpots fica vazio.
+20. Cite o rótulo de cobertura (coverage.label) no diagnóstico executivo e nunca generalize além dele; se pipeline.mixed for true, sinalize comparabilidade limitada entre análises v1 e v3.`;
 
 export function buildMasterSystemPrompt(hardness: MasterPayload["filters"]["hardness"]): string {
   return [
@@ -54,7 +61,11 @@ export function buildMasterUserPrompt(payload: MasterPayload): string {
     filters: payload.filters,
     denominators: payload.denominators,
     reviewedCoverage: payload.reviewedCoverage,
+    coverage: payload.coverage,
+    pipeline: payload.pipeline,
     cards: payload.cards,
+    derivedPanels: payload.derivedPanels,
+    gapHypotheses: payload.gapHypotheses,
     gaps: payload.gaps,
     activeTensions: payload.tensions.tensions.filter((t) => t.active),
     inactiveTensionsConsidered: payload.tensions.tensions

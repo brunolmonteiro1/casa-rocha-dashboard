@@ -59,5 +59,10 @@ export function validateMasterReport(report: MasterReport, payload: MasterPayloa
       }
     }
   }
+  // blindSpots só podem nascer das gapHypotheses determinísticas (regra 19):
+  // se o payload não forneceu hipóteses de lacuna, a IA não pode inventá-las.
+  if (report.blindSpots.length > 0 && payload.gapHypotheses.length === 0) {
+    issues.push("blindSpots preenchidos sem gapHypotheses no payload — pontos cegos só nascem do gap_analysis agregado.");
+  }
   return issues;
 }

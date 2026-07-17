@@ -8,15 +8,19 @@ import { providerOf } from "@/lib/coding/model-presets";
 
 function payload(over: Partial<MasterPayload> = {}): MasterPayload {
   return {
-    calcVersion: "master-calc-v1",
+    calcVersion: "master-calc-v2-derived-panels",
     generatedAt: "",
     filters: { onlyReviewed: true, includePreliminary: false, includeSensitiveSnippets: false, hardness: "MODERATE" },
     denominators: { totalInFilter: 10, validCoded: 8, reviewed: 8, preliminary: 0, usedForMetrics: 8, needsHumanReview: 0, pendingRepairSuggestions: 0 },
     provenanceNote: "reviewed",
+    coverage: { level: "piloto", label: "PILOTO (1–9 pregações revisadas)" },
+    pipeline: { total: 8, v3: 8, v1: 0, other: 0, mixed: false },
     cards: [],
+    derivedPanels: [],
     gaps: [],
-    tensions: { version: "tensions-v1", tensions: [] },
-    snippets: [{ sermonId: "abc", title: "t", series: null, year: 2024, scoreField: "orthodoxyScore", scoreValue: 4, quote: "q", comment: null, method: "ai_coding", confidence: "alta", reviewed: true }],
+    tensions: { version: "tensions-v2-family-aware", tensions: [] },
+    gapHypotheses: [],
+    snippets: [{ sermonId: "abc", title: "t", series: null, year: 2024, scoreField: "orthodoxyScore", scoreValue: 4, quote: "q", comment: null, method: "ai_coding", confidence: "alta", reviewed: true, basis: "direct_quote", runId: null }],
     reviewedCoverage: 1,
     limitations: [],
     inputHash: "h",
@@ -44,6 +48,21 @@ describe("validateMasterReport (§35.6)", () => {
       hardFindings: [{ finding: "x", sourceIds: ["S1", "abc"] }],
     });
     expect(validateMasterReport(report, payload())).toHaveLength(0);
+  });
+
+  it("rejeita blindSpots inventados quando o payload não traz gapHypotheses (regra 19)", () => {
+    const report = MasterReportSchema.parse({ blindSpots: ["escatologia nunca aparece"] });
+    const issues = validateMasterReport(report, payload({ gapHypotheses: [] }));
+    expect(issues.some((i) => i.includes("blindSpots"))).toBe(true);
+  });
+
+  it("aceita blindSpots quando há gapHypotheses determinísticas no payload", () => {
+    const report = MasterReportSchema.parse({ blindSpots: ["«escatologia» não desenvolvido em 3 de 8 — hipótese"] });
+    const issues = validateMasterReport(
+      report,
+      payload({ gapHypotheses: [{ theme: "escatologia", count: 3, denominator: 8 }] })
+    );
+    expect(issues).toHaveLength(0);
   });
 });
 
