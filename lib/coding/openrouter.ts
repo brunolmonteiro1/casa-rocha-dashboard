@@ -81,7 +81,22 @@ export async function chatCompletion(opts: {
     throw new Error(`OpenRouter ${res.status}: ${text.slice(0, 300)}`);
   }
   const json = await res.json();
-  const content: string | undefined = json?.choices?.[0]?.message?.content;
+  const choice = json?.choices?.[0];
+  const content: string | undefined = choice?.message?.content;
+
+  // Truncação por limite de tokens: a resposta foi cortada antes de terminar
+  // (JSON incompleto ou vazio). Modelos de raciocínio gastam o orçamento
+  // "pensando" e sobra pouco para o JSON. Mensagem explícita > "sem conteúdo"
+  // genérico, para que o operador saiba EXATAMENTE o que aumentar/trocar.
+  const finish = choice?.finish_reason ?? choice?.native_finish_reason;
+  if (finish === "length") {
+    const reasoning = json?.usage?.completion_tokens_details?.reasoning_tokens;
+    throw new Error(
+      `Resposta truncada pelo limite de tokens (finish_reason=length` +
+        (reasoning ? `; ${reasoning} tokens gastos em raciocínio interno` : "") +
+        `). Aumente max_tokens desta etapa ou use um modelo sem raciocínio/limite de reasoning nela.`
+    );
+  }
   if (!content) throw new Error(`Resposta sem conteúdo: ${JSON.stringify(json).slice(0, 300)}`);
   return { content, model: json.model ?? opts.model, requestId: json.id, usage: json.usage };
 }

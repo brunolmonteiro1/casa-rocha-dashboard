@@ -87,11 +87,19 @@ const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex"
 // H2 — budget de saída por etapa. Generoso o bastante para nunca truncar uma
 // resposta legítima; limita saída descontrolada (custo). Estrutura é a maior
 // (10–20 macrounidades com resumos); auditoria é a menor (só problemas).
+//
+// IMPORTANTE (evidência): o teto é COMPARTILHADO entre o raciocínio interno do
+// modelo (reasoning tokens) e a resposta. Modelos de raciocínio (ex.: DeepSeek
+// v4-pro) gastam milhares de tokens "pensando" ANTES de escrever o JSON; com teto
+// baixo, a resposta é cortada (finish_reason:"length") e vira "sem conteúdo"/
+// "falha de JSON". A etapa de evidência precisa da saída mais LONGA (citações
+// literais em lotes), então recebe folga larga. Teto é limite, não meta: modelos
+// sem raciocínio continuam gerando só o necessário e não custam mais por isso.
 const STAGE_MAX_TOKENS: Record<PipelineStage, number> = {
   structure: 16_000,
   interpretation: 12_000,
   formative: 12_000,
-  evidence: 6_000,
+  evidence: 16_000,
   audit: 4_000,
 };
 
