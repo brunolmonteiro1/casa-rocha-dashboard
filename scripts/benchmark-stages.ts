@@ -54,11 +54,21 @@ function parseArgs(): { sermons: string[]; models: string[]; out: string | null 
   return { sermons, models, out: get("--out") };
 }
 
-async function findSermon(needle: string): Promise<{ id: string; title: string } | null> {
-  return prisma.sermon.findFirst({
+// Resolve a pregação SEM ambiguidade: `--sermons "#03"` não pode casar com
+// `#036`/`#030` e disparar uma chamada paga na pregação errada. Preferimos o
+// título ancorado (`#03 ` ou `#03 -`); se sobra mais de um candidato real,
+// abortamos listando-os em vez de escolher às cegas.
+async function findSermon(needle: string): Promise<{ id: string; title: string } | { ambiguous: { id: string; title: string }[] } | null> {
+  const matches = await prisma.sermon.findMany({
     where: { isSermon: true, title: { contains: needle } },
     select: { id: true, title: true },
+    orderBy: { messageNumber: "asc" },
   });
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0];
+  const anchored = matches.filter((m) => m.title.startsWith(`${needle} `) || m.title.startsWith(`${needle}-`));
+  if (anchored.length === 1) return anchored[0];
+  return { ambiguous: anchored.length > 1 ? anchored : matches };
 }
 
 async function extractRunMetrics(runId: string): Promise<Pick<CellResult, "coverageRatio" | "coverageWarnings" | "units" | "scoreCompleteness" | "totalTokens" | "totalCostUsd">> {
@@ -144,6 +154,16 @@ async function runCell(sermon: { id: string; title: string }, model: string): Pr
   }
 
   Object.assign(cell, await extractRunMetrics(started.runId));
+
+  // O run de benchmark existe só para as métricas A–C (já extraídas) e nunca é
+  // projetado (isCurrent permanece false). Marcamos terminal para não ficar como
+  // "running/scored_by_ai" poluindo o histórico da pregação como trabalho pendente.
+  await prisma.analysisRun
+    .update({
+      where: { id: started.runId },
+      data: { status: "superseded", completedAt: new Date(), failReason: "benchmark A–C (etapas D–E não executadas por desenho; run não projetado)" },
+    })
+    .catch(() => { /* métricas já capturadas; marcação é só cosmética */ });
   return cell;
 }
 
@@ -179,6 +199,12 @@ async function main() {
     const found = await findSermon(s);
     if (!found) {
       console.error(`Pregação não encontrada: "${s}"`);
+      process.exit(1);
+    }
+    if ("ambiguous" in found) {
+      console.error(`Referência ambígua "${s}" — casou com ${found.ambiguous.length} pregações:`);
+      for (const m of found.ambiguous) console.error(`  · ${m.title}`);
+      console.error("Refine o filtro (ex.: mais dígitos ou parte do título) para não gastar chamada na errada.");
       process.exit(1);
     }
     resolved.push(found);
