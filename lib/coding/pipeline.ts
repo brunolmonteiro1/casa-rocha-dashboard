@@ -1024,15 +1024,27 @@ export async function runAuditStage(runId: string, modelOverride?: string): Prom
   }
   const audit = parsed.data;
 
-  // B4 — trava determinística: sugestão de mudança numérica NUNCA passa sem
-  // revisão humana, mesmo com confiança alta. O texto cru do modelo permanece
-  // em rawResponseText; o parecer efetivo registra a regra aplicada.
-  if (audit.suggestedCorrections.length > 0) {
+  // B4 — trava determinística: sugestão de mudança (score, classificação ou
+  // evidência) NUNCA passa sem revisão humana, mesmo com confiança alta. Vale
+  // para os arrays tipados novos e para o legado suggestedCorrections. O texto
+  // cru do modelo permanece em rawResponseText; o parecer registra a regra.
+  const actionable =
+    audit.scoreIssues.length +
+    audit.classificationIssues.length +
+    audit.evidenceIssues.length +
+    audit.suggestedCorrections.length;
+  if (actionable > 0) {
     audit.needsHumanReview = true;
     if (audit.auditStatus === "approved") audit.auditStatus = "approved_with_warnings";
+    const parts = [
+      audit.scoreIssues.length ? `${audit.scoreIssues.length} de score` : null,
+      audit.classificationIssues.length ? `${audit.classificationIssues.length} de classificação` : null,
+      audit.evidenceIssues.length ? `${audit.evidenceIssues.length} de evidência` : null,
+      audit.suggestedCorrections.length ? `${audit.suggestedCorrections.length} correção(ões) legada(s)` : null,
+    ].filter(Boolean);
     audit.reviewReason = [
       audit.reviewReason,
-      `auditoria sugeriu ${audit.suggestedCorrections.length} correção(ões) de score — decisão humana obrigatória`,
+      `auditoria apontou ${parts.join(", ")} — decisão humana obrigatória`,
     ]
       .filter(Boolean)
       .join("; ");

@@ -103,6 +103,10 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
           needsHumanReview?: boolean;
           reviewReason?: string;
           issues?: { severity?: string; field?: string; description?: string; message?: string }[];
+          scoreIssues?: { field?: string; currentScore?: number | null; suggestedRange?: [number, number] | null; reason?: string }[];
+          classificationIssues?: { field?: string; currentValue?: string | null; suggestedValue?: string | null; reason?: string }[];
+          evidenceIssues?: { field?: string; issue?: string }[];
+          coverageIssues?: { area?: string; issue?: string }[];
         };
         stageAudit = {
           model: auditAttempt.model,
@@ -115,6 +119,20 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
             field: i.field ?? "",
             description: i.description ?? i.message ?? "",
           })),
+          scoreIssues: (a.scoreIssues ?? []).map((i) => ({
+            field: i.field ?? "",
+            currentScore: i.currentScore ?? null,
+            suggestedRange: i.suggestedRange ?? null,
+            reason: i.reason ?? "",
+          })),
+          classificationIssues: (a.classificationIssues ?? []).map((i) => ({
+            field: i.field ?? "",
+            currentValue: i.currentValue ?? null,
+            suggestedValue: i.suggestedValue ?? null,
+            reason: i.reason ?? "",
+          })),
+          evidenceIssues: (a.evidenceIssues ?? []).map((i) => ({ field: i.field ?? "", issue: i.issue ?? "" })),
+          coverageIssues: (a.coverageIssues ?? []).map((i) => ({ area: i.area ?? "", issue: i.issue ?? "" })),
         };
       } catch { /* sem parecer legível — o painel indica ausência */ }
     }

@@ -41,6 +41,11 @@ export interface StageAuditSummary {
   needsHumanReview: boolean;
   reviewReason: string | null;
   issues: { severity: string; field: string; description: string }[];
+  // Etapa E tipada (auditor independente): sugestões acionáveis por tipo.
+  scoreIssues?: { field: string; currentScore: number | null; suggestedRange: [number, number] | null; reason: string }[];
+  classificationIssues?: { field: string; currentValue: string | null; suggestedValue: string | null; reason: string }[];
+  evidenceIssues?: { field: string; issue: string }[];
+  coverageIssues?: { area: string; issue: string }[];
 }
 
 export default function ReviewForm({
@@ -240,19 +245,67 @@ export default function ReviewForm({
             </p>
           )}
           {stageAudit.reviewReason && <p className="text-muted">{stageAudit.reviewReason}</p>}
-          {stageAudit.issues.length > 0 && (
-            <ul className="list-disc pl-4 space-y-0.5">
-              {stageAudit.issues.slice(0, 6).map((i, n) => (
-                <li key={n}>
-                  <span className={i.severity === "high" ? "text-red-700" : i.severity === "low" ? "text-muted" : "text-amber-700"}>
-                    [{i.severity}]
-                  </span>{" "}
-                  {i.field ? `${fieldLabel(i.field)}: ` : ""}{i.description}
-                </li>
-              ))}
-            </ul>
+          {(stageAudit.scoreIssues?.length ?? 0) > 0 && (
+            <div>
+              <p className="font-medium text-amber-800">Scores questionados (sugestão — decisão sua):</p>
+              <ul className="list-disc pl-4 space-y-0.5">
+                {stageAudit.scoreIssues!.slice(0, 8).map((i, n) => (
+                  <li key={n}>
+                    <strong>{fieldLabel(i.field)}</strong>: atual {i.currentScore ?? "—"}
+                    {i.suggestedRange ? ` → sugerido ${i.suggestedRange.join("–")}` : ""} — {i.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
-          <p className="text-[11px] text-muted">A auditoria apenas relata — nenhum score é alterado automaticamente.</p>
+          {(stageAudit.classificationIssues?.length ?? 0) > 0 && (
+            <div>
+              <p className="font-medium text-amber-800">Classificações questionadas:</p>
+              <ul className="list-disc pl-4 space-y-0.5">
+                {stageAudit.classificationIssues!.slice(0, 6).map((i, n) => (
+                  <li key={n}>
+                    <strong>{i.field}</strong>: {i.currentValue || "—"} → {i.suggestedValue || "—"} — {i.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {(stageAudit.evidenceIssues?.length ?? 0) > 0 && (
+            <div>
+              <p className="font-medium text-amber-800">Problemas de evidência:</p>
+              <ul className="list-disc pl-4 space-y-0.5">
+                {stageAudit.evidenceIssues!.slice(0, 6).map((i, n) => (
+                  <li key={n}><strong>{fieldLabel(i.field)}</strong>: {i.issue}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {(stageAudit.coverageIssues?.length ?? 0) > 0 && (
+            <div>
+              <p className="font-medium text-amber-800">Cobertura / coerência:</p>
+              <ul className="list-disc pl-4 space-y-0.5">
+                {stageAudit.coverageIssues!.slice(0, 6).map((i, n) => (
+                  <li key={n}><strong>{i.area}</strong>: {i.issue}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {stageAudit.issues.length > 0 && (
+            <div>
+              <p className="font-medium text-muted">Observações gerais:</p>
+              <ul className="list-disc pl-4 space-y-0.5">
+                {stageAudit.issues.slice(0, 6).map((i, n) => (
+                  <li key={n}>
+                    <span className={i.severity === "high" ? "text-red-700" : i.severity === "low" ? "text-muted" : "text-amber-700"}>
+                      [{i.severity}]
+                    </span>{" "}
+                    {i.field ? `${fieldLabel(i.field)}: ` : ""}{i.description}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="text-[11px] text-muted">A auditoria apenas relata — nenhum score é alterado automaticamente. Qualquer sugestão de score/classificação/evidência força revisão humana.</p>
         </div>
       )}
 

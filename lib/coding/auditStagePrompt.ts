@@ -50,6 +50,36 @@ function buildSchema(log: EnumNormalization[]) {
         })
       )
       .catch([]),
+    // Problemas TIPADOS e acionáveis (auditor de outra família). A auditoria só
+    // RECOMENDA — nada é aplicado. Qualquer item aqui força revisão humana (B4).
+    scoreIssues: z
+      .array(
+        z.object({
+          field: z.string().catch(""),
+          currentScore: z.number().nullable().catch(null),
+          suggestedRange: z.tuple([z.number(), z.number()]).nullable().catch(null),
+          reason: z.string().catch(""),
+        })
+      )
+      .catch([]),
+    classificationIssues: z
+      .array(
+        z.object({
+          field: z.string().catch(""),
+          currentValue: z.string().nullable().catch(null),
+          suggestedValue: z.string().nullable().catch(null),
+          reason: z.string().catch(""),
+        })
+      )
+      .catch([]),
+    evidenceIssues: z
+      .array(z.object({ field: z.string().catch(""), issue: z.string().catch("") }))
+      .catch([]),
+    coverageIssues: z
+      .array(z.object({ area: z.string().catch(""), issue: z.string().catch("") }))
+      .catch([]),
+    // Legado (runs/modelos que ainda mandam o array antigo não tipado). Mantido
+    // como gatilho de B4 por compatibilidade; novos runs usam os arrays acima.
     suggestedCorrections: z.array(z.unknown()).catch([]),
     needsHumanReview: z.boolean().catch(true),
     reviewReason: z.string().nullable().catch(null),
@@ -100,16 +130,24 @@ VERIFIQUE (§11):
 - necessidade de revisão humana.
 
 Regras:
+- você NUNCA recodifica nem gera um novo conjunto de scores — apenas CONFERE e RECOMENDA de forma compacta;
 - agregados de eixo não têm evidência própria (correto por design) — não os marque por isso;
-- issues são observações objetivas, nunca acusações;
-- "suggestedCorrections" é apenas sugestão para decisão HUMANA;
-- se você sugerir QUALQUER mudança numérica de score, "needsHumanReview" DEVE ser true e "auditStatus" NÃO pode ser "approved" (use "approved_with_warnings" ou mais restritivo).
+- LEMBRE-SE: agregados de eixo (spiritualityScore, orthopraxyScore…) medem DENSIDADE do conteúdo, não presença de método; se o conteúdo do eixo é denso mas o score do agregado está baixo por "falta de método/trilha", isso é um scoreIssue (o método fraco pertence aos campos de aplicabilidade, não ao agregado);
+- "issues" são observações textuais gerais; os problemas ACIONÁVEIS vão nos arrays tipados abaixo;
+- "scoreIssues": score que parece sub ou superestimado — informe currentScore, suggestedRange [min,max] e o motivo;
+- "classificationIssues": campo categórico/enum que parece errado (ex.: critic_target) — informe currentValue, suggestedValue e o motivo;
+- "evidenceIssues": evidência que existe literalmente mas NÃO sustenta semanticamente o score, ou score ≥ limiar sem evidência;
+- "coverageIssues": bloco importante da pregação omitido, ou incoerência estrutura×formação×score;
+- QUALQUER item em scoreIssues, classificationIssues ou evidenceIssues ⇒ "needsHumanReview" DEVE ser true e "auditStatus" NÃO pode ser "approved" (use "approved_with_warnings" ou mais restritivo). Sem nenhum desses e sem problema textual: "approved" com needsHumanReview false.
 
 FORMATO DE SAÍDA: APENAS JSON válido:
 {
   "auditStatus": "${AUDIT_STATUSES.join("|")}",
   "issues": [ { "type": string, "field": string | null, "severity": "low|medium|high", "description": string } ],
-  "suggestedCorrections": [],
+  "scoreIssues": [ { "field": string, "currentScore": number | null, "suggestedRange": [number, number] | null, "reason": string } ],
+  "classificationIssues": [ { "field": string, "currentValue": string | null, "suggestedValue": string | null, "reason": string } ],
+  "evidenceIssues": [ { "field": string, "issue": string } ],
+  "coverageIssues": [ { "area": string, "issue": string } ],
   "needsHumanReview": boolean,
   "reviewReason": string | null,
   "confidenceAfterAudit": "high|medium|low"

@@ -3,7 +3,7 @@
 
 export const GLOSSARY = `GLOSSÁRIO OPERACIONAL (use estas definições, não as suas):
 - Ortodoxia: crença correta — conteúdo doutrinário ensinado (o que crer).
-- Ortopraxia: prática correta ESTRUTURADA — chamados concretos e caminhos aplicáveis (o que fazer e como). Exortação genérica não é ortopraxia forte.
+- Ortopraxia: prática cristã correta — o CONTEÚDO do "o que fazer" (serviço, generosidade, cuidado, perdão, vocação, comunhão). Mede a DENSIDADE da prática ensinada, não sua sistematização. A estruturação/método ("como fazer", trilha organizada) é dimensão SEPARADA (practicalMethodScore, institutionalActionScore) e não deve rebaixar a ortopraxia quando ausente. Só a exortação genérica vazia ("viva o evangelho") sem conteúdo prático não é ortopraxia forte.
 - Crucicentrismo: a cruz (morte e ressurreição de Cristo) como eixo estruturante da mensagem — não a mera menção de que "Jesus morreu".
 - Teontologia: doutrina de Deus Pai (caráter, atributos, soberania).
 - Soteriologia: doutrina da salvação (graça, justificação, novo nascimento).

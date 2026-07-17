@@ -66,7 +66,7 @@ export const RUBRIC: Record<string, string> = {
   financeStewardshipScore:
     "Finanças/mordomia: dinheiro, dívidas, consumo, administração. Crítica a Mamon/prosperidade é DESCONSTRUÇÃO; aqui só pontua ensino POSITIVO de mordomia. 4-5 exige orientação prática de finanças.",
   orthopraxyScore:
-    "AGREGADO do eixo 3: peso da prática cristã ESTRUTURADA na mensagem (chamados concretos, caminhos aplicáveis) — exortação genérica não conta como 4-5.",
+    "AGREGADO do eixo 3: DENSIDADE dos temas ortopráticos na mensagem (serviço, generosidade, cuidado, perdão, vocação, comunhão…). Mede o quanto a prática cristã é desenvolvida como CONTEÚDO, NÃO se ela é sistematizada — a sistematização/estruturação é medida à parte (institutionalActionScore, practicalMethodScore). Convocações práticas reais e distribuídas mantêm 2-3 mesmo sem trilha organizada; NÃO rebaixe por falta de método. Só o guard clássico permanece: mera exortação genérica ('viva o evangelho') sem conteúdo prático substantivo não sobe a 4-5.",
 
   // ── Eixo 4 — Espiritualidade ─────────────────────────────────────────
   prayerScore:
@@ -80,7 +80,8 @@ export const RUBRIC: Record<string, string> = {
   discernmentScore: "Discernimento: provar espíritos, testar ensinos, sabedoria. 4-5 quando a pregação ENSINA a discernir (critérios), não só alerta.",
   spiritualDisciplinesScore:
     "Disciplinas espirituais como MÉTODO (práticas regulares ensinadas). Só pontue 4-5 se houver prática concreta proposta — senão é exortação (1-3).",
-  spiritualityScore: "AGREGADO do eixo 4: peso da vida devocional/espiritualidade na mensagem.",
+  spiritualityScore:
+    "AGREGADO do eixo 4: DENSIDADE do conteúdo espiritual/devocional na mensagem (habitação do Espírito, oração, intimidade, arrependimento, sondagem do coração, transformação, adoração como vida). Mede quanto a espiritualidade é desenvolvida como CONTEÚDO, NÃO se há um método devocional organizado — o método é medido à parte (spiritualDisciplinesScore). Uma pregação densa em vida no Espírito é 3-4 mesmo sem propor trilha devocional; NÃO rebaixe por falta de método sistematizado.",
 
   // ── Eixo 8 — Saúde pastoral ─────────────────────────────────────────
   healingWoundedScore:

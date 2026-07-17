@@ -31,6 +31,58 @@ describe("parseAuditStageResponse", () => {
     expect(r.success).toBe(true);
     if (r.success) expect(r.data.needsHumanReview).toBe(true);
   });
+
+  it("arrays tipados (scoreIssues/classificationIssues/evidenceIssues/coverageIssues) parseiam", () => {
+    const r = parseAuditStageResponse({
+      auditStatus: "approved_with_warnings",
+      needsHumanReview: true,
+      scoreIssues: [{ field: "spiritualityScore", currentScore: 2, suggestedRange: [3, 4], reason: "conteúdo espiritual denso rebaixado por falta de método" }],
+      classificationIssues: [{ field: "critic_target", currentValue: "barganha_financeira", suggestedValue: "religiosidade_superficial", reason: "alvo real é a religiosidade" }],
+      evidenceIssues: [{ field: "kingdomTheologyScore", issue: "citação não sustenta o score 4" }],
+      coverageIssues: [{ area: "fechamento", issue: "bloco final omitido da síntese" }],
+    });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.scoreIssues[0].field).toBe("spiritualityScore");
+      expect(r.data.scoreIssues[0].suggestedRange).toEqual([3, 4]);
+      expect(r.data.classificationIssues[0].suggestedValue).toBe("religiosidade_superficial");
+      expect(r.data.evidenceIssues[0].field).toBe("kingdomTheologyScore");
+      expect(r.data.coverageIssues[0].area).toBe("fechamento");
+    }
+  });
+
+  it("arrays tipados ausentes caem para [] (compat. com runs antigos)", () => {
+    const r = parseAuditStageResponse({ auditStatus: "approved", needsHumanReview: false, issues: [] });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(r.data.scoreIssues).toEqual([]);
+      expect(r.data.classificationIssues).toEqual([]);
+      expect(r.data.evidenceIssues).toEqual([]);
+      expect(r.data.coverageIssues).toEqual([]);
+    }
+  });
+
+  it("scoreIssue malformado (suggestedRange inválido) cai para null sem quebrar", () => {
+    const r = parseAuditStageResponse({
+      auditStatus: "approved_with_warnings",
+      needsHumanReview: true,
+      scoreIssues: [{ field: "orthopraxyScore", currentScore: 1, suggestedRange: "2-3", reason: "convocações práticas reais" }],
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.scoreIssues[0].suggestedRange).toBeNull();
+  });
+});
+
+describe("buildAuditStagePrompt — formato tipado", () => {
+  it("o prompt pede os arrays tipados e a régua densidade×método", () => {
+    const { system } = buildAuditStagePrompt({
+      title: "t", structureMap: "", interpretationSummary: "", categoricalJson: "{}",
+      scoreMetadataJson: "{}", locatedEvidence: [], conditionalFindings: [],
+    });
+    expect(system).toContain("scoreIssues");
+    expect(system).toContain("classificationIssues");
+    expect(system).toContain("DENSIDADE");
+  });
 });
 
 describe("buildAuditStagePrompt", () => {

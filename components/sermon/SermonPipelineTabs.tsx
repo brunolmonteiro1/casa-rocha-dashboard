@@ -322,10 +322,39 @@ export default function SermonPipelineTabs({ data }: { data: PipelineTabsData })
                 <Field label="Status">{str(data.audit.auditStatus)}</Field>
                 <Field label="Confiança após auditoria">{str(data.audit.confidenceAfterAudit)}</Field>
                 <Field label="Revisão humana necessária">{data.audit.needsHumanReview ? "sim" : "não"}{data.audit.reviewReason ? ` — ${str(data.audit.reviewReason)}` : ""}</Field>
-                <Field label="Problemas apontados">
-                  <List items={arr(data.audit.issues).map((i) => `[${str(obj(i).severity)}] ${str(obj(i).field) || "—"}: ${str(obj(i).description)}`)} />
-                </Field>
-                <p className="text-[11px] text-muted">A auditoria apenas relata — nenhum score é alterado automaticamente.</p>
+                {arr(data.audit.scoreIssues).length > 0 && (
+                  <Field label="Scores questionados (sugestão — decisão humana)">
+                    <List items={arr(data.audit.scoreIssues).map((i) => {
+                      const o = obj(i);
+                      const range = Array.isArray(o.suggestedRange) ? ` → sugerido ${(o.suggestedRange as unknown[]).join("–")}` : "";
+                      return `${str(o.field)}: atual ${o.currentScore ?? "—"}${range} — ${str(o.reason)}`;
+                    })} />
+                  </Field>
+                )}
+                {arr(data.audit.classificationIssues).length > 0 && (
+                  <Field label="Classificações questionadas">
+                    <List items={arr(data.audit.classificationIssues).map((i) => {
+                      const o = obj(i);
+                      return `${str(o.field)}: ${str(o.currentValue) || "—"} → ${str(o.suggestedValue) || "—"} — ${str(o.reason)}`;
+                    })} />
+                  </Field>
+                )}
+                {arr(data.audit.evidenceIssues).length > 0 && (
+                  <Field label="Problemas de evidência">
+                    <List items={arr(data.audit.evidenceIssues).map((i) => `${str(obj(i).field)}: ${str(obj(i).issue)}`)} />
+                  </Field>
+                )}
+                {arr(data.audit.coverageIssues).length > 0 && (
+                  <Field label="Problemas de cobertura/coerência">
+                    <List items={arr(data.audit.coverageIssues).map((i) => `${str(obj(i).area)}: ${str(obj(i).issue)}`)} />
+                  </Field>
+                )}
+                {arr(data.audit.issues).length > 0 && (
+                  <Field label="Observações gerais">
+                    <List items={arr(data.audit.issues).map((i) => `[${str(obj(i).severity)}] ${str(obj(i).field) || "—"}: ${str(obj(i).description)}`)} />
+                  </Field>
+                )}
+                <p className="text-[11px] text-muted">A auditoria apenas relata — nenhum score é alterado automaticamente. Qualquer sugestão de score/classificação/evidência força revisão humana.</p>
               </>
             )}
           </div>

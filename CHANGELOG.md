@@ -4,6 +4,35 @@ Registro das mudanças relevantes. Datas no formato AAAA-MM-DD.
 
 ## [Não lançado]
 
+### Calibração da Etapa C + auditoria independente tipada (Etapa E) (2026-07-17)
+
+Motivação: um run completo real com DeepSeek V4 Pro (avaliação externa por GPT)
+aprovou o V4 Pro em estrutura/interpretação/formação (A–C) — dispensa procurar
+substituto do Sonnet nessas etapas. O trabalho seguinte é calibração, não troca
+de modelo. A arquitetura recomendada (A–C = V4 Pro · D = V4 Flash · E = modelo
+de OUTRA família) já funciona por configuração por etapa, sem código.
+
+- **Etapa C — densidade × método**: os agregados de eixo (spirituality/orthopraxy/…)
+  passam a medir a DENSIDADE do conteúdo, nunca a presença de método/trilha — a
+  fraqueza de método vive nos campos de aplicabilidade (spiritualDisciplinesScore,
+  practicalMethodScore, institutionalActionScore) e não rebaixa o agregado.
+  Corrige o `spiritualityScore=2`/`orthopraxyScore=1` do teste. `methodsOffered`
+  passa a registrar método pastoral implícito ("presente, porém não sistematizado")
+  em vez de ficar vazio. Rubrica dos agregados e glossário de ortopraxia
+  reescritos (deixam de fundir prática com estrutura). Bumps: `formative-v3-density-vs-method`,
+  `codebook-v1.4-density-vs-method` (o codebook alimenta os dois fluxos).
+- **Etapa E — auditor independente tipado**: a saída ganha arrays TIPADOS —
+  `scoreIssues` (field/currentScore/suggestedRange/reason), `classificationIssues`,
+  `evidenceIssues`, `coverageIssues` — para que o parecer de um auditor de outra
+  família seja acionável na revisão humana. A trava B4 (sugestão ⇒ revisão humana
+  obrigatória) passa a disparar por qualquer um desses arrays. Input já era
+  compacto (sem transcrição) e a independência de família já funcionava por
+  config. Telas de auditoria (pregação + revisão) renderizam os novos campos;
+  runs antigos (só `issues[]`) seguem legíveis. Bump: `audit-v3-typed-independent`.
+- Fora de escopo: detector bíblico determinístico incompleto (tarefa separada).
+- Testes: 140 (novos casos de schema tipado da auditoria). Validação de qualidade
+  dos scores é na VPS (reprocessar #03/#14/#19 com a arquitetura por etapa).
+
 ### Commits 9/10 — Dashboards agregados v3 + adaptação do Master (2026-07-17)
 
 Fecha a pendência da Rodada H (dashboards sobre o pipeline v3 e diagnóstico
