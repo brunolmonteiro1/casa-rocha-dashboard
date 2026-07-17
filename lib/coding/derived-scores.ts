@@ -57,3 +57,51 @@ export function deriveAxisPanel(
 export function deriveAllAxisPanels(scores: Record<string, number | null | undefined>): DerivedAxisPanel[] {
   return [...AGGREGATE_SCORE_FIELDS].map((agg) => deriveAxisPanel(agg, scores));
 }
+
+// ── Agregação de CORPUS por eixo ─────────────────────────────────────────────
+// Média, entre pregações, dos números do painel derivado (presentMean, top3Mean,
+// amplitude e holístico da IA). É a forma correta de agregar um eixo no corpus:
+// nunca média simples dos componentes (decisão irreversível #3); riscos já ficam
+// fora por construção do painel individual. Cada métrica carrega o próprio n
+// (pregações onde ela existe) — uma pregação sem componente presente no eixo não
+// entra no presentMean, mas pode entrar no holístico.
+
+export interface CorpusMetric {
+  value: number | null; // média entre pregações; null se nenhuma tem a métrica
+  n: number; // pregações que contribuíram
+}
+
+export interface CorpusAxisPanel {
+  aggregateField: string;
+  sermons: number; // pregações codificadas consideradas
+  totalComponents: number; // componentes avaliáveis do eixo (sem riscos/agregados)
+  presentMean: CorpusMetric; // média das médias-dos-presentes
+  top3Mean: CorpusMetric; // média dos top-3 por pregação
+  breadthMean: CorpusMetric; // média da amplitude (componentes ≥3) por pregação
+  holisticMean: CorpusMetric; // média do holístico da IA
+}
+
+function corpusMetric(values: (number | null)[]): CorpusMetric {
+  const vals = values.filter((v): v is number => v != null);
+  if (vals.length === 0) return { value: null, n: 0 };
+  return { value: round2(vals.reduce((a, b) => a + b, 0) / vals.length), n: vals.length };
+}
+
+export function deriveCorpusAxisPanels(
+  scoresList: Record<string, number | null | undefined>[]
+): CorpusAxisPanel[] {
+  return [...AGGREGATE_SCORE_FIELDS].map((agg) => {
+    const panels = scoresList.map((s) => deriveAxisPanel(agg, s));
+    return {
+      aggregateField: agg,
+      sermons: scoresList.length,
+      totalComponents: panels[0]?.totalComponents ?? axisComponentFields(agg).filter((f) => familyOf(f) !== "risk").length,
+      presentMean: corpusMetric(panels.map((p) => p.presentMean)),
+      top3Mean: corpusMetric(panels.map((p) => p.top3Mean)),
+      // amplitude só conta quando a pregação tem ALGUM componente do eixo presente
+      // (senão 0/da ausência temática contaminaria a média de amplitude).
+      breadthMean: corpusMetric(panels.map((p) => (p.presentCount > 0 ? p.breadthCount : null))),
+      holisticMean: corpusMetric(panels.map((p) => p.holisticAiScore)),
+    };
+  });
+}

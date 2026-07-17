@@ -3,7 +3,11 @@
 // campos, limiares, mínimos e o texto técnico da leitura interna. Alterou a régua?
 // suba TENSIONS_CONFIG_VERSION.
 
-export const TENSIONS_CONFIG_VERSION = "tensions-v1";
+// v2: as médias de cada lado passaram a ser conscientes de família (mean_present
+// para presença/aplicabilidade — 0=ausente fora da média; mean_nonnull para
+// qualidade/agregado). Os limiares abaixo valem sobre a MÉDIA ENTRE PRESENTES,
+// com o n de cobertura contando pregações onde o tema aparece.
+export const TENSIONS_CONFIG_VERSION = "tensions-v2-family-aware";
 
 // Um "lado" da tensão pode ser um campo único ou a média de vários campos.
 export interface TensionSide {

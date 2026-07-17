@@ -1,25 +1,56 @@
 // Relatório executivo (Fase 6): gera dados estruturados e Markdown.
 // Percentuais finais SÓ sobre `reviewed`; modo preliminar (ai_coded) é rotulado como tal.
 
-import { average, getCodedScores, MATURITY_FUNNEL, RADAR_AXES, type CodedSermon } from "./aggregates";
+import {
+  average,
+  getCodedScores,
+  pipelineBreakdown,
+  MATURITY_FUNNEL,
+  RADAR_AXES,
+  type CodedSermon,
+  type PipelineBreakdown,
+} from "./aggregates";
 import { prisma } from "./db";
 import { SCORE_FIELDS } from "./coding/score-fields";
+
+// G1 — status honesto de cobertura (compartilhado com o Modo Diagnóstico Interno):
+// "final" só com 100% do corpus revisado.
+export type CoverageLevel = "piloto" | "preliminar" | "parcial" | "final";
+
+export function coverageLevel(reviewed: number, corpus: number): CoverageLevel {
+  return reviewed >= corpus && corpus > 0 ? "final" : reviewed >= 50 ? "parcial" : reviewed >= 10 ? "preliminar" : "piloto";
+}
+
+export const COVERAGE_LABELS: Record<CoverageLevel, string> = {
+  piloto: "PILOTO (1–9 pregações revisadas)",
+  preliminar: "PRELIMINAR (10–49 revisadas)",
+  parcial: "PARCIAL (corpus incompleto)",
+  final: "FINAL (100% do corpus revisado)",
+};
+
+export interface RankedField {
+  label: string;
+  value: number; // média entre presentes (presença/aplicabilidade) ou entre avaliadas (qualidade)
+  n: number; // denominador da média
+  present: number; // pregações onde o tema aparece (score ≥1)
+  coded: number; // pregações onde o campo foi avaliado (não-null)
+}
 
 export interface ReportData {
   generatedAt: string;
   mode: "final" | "preliminar";
-  // G1 — status honesto de cobertura: "final" só com 100% do corpus revisado.
-  coverage: "piloto" | "preliminar" | "parcial" | "final";
+  coverage: CoverageLevel;
   // G2 — confiabilidade só com amostra suficiente.
   reliabilityStatus: "amostra_insuficiente" | "preliminar" | "ok";
   totals: { sermons: number; coded: number; reviewed: number; used: number };
+  pipeline: PipelineBreakdown;
   axes: { axis: string; value: number; n: number }[];
-  strengths: { label: string; value: number; n: number }[];
-  opportunities: { label: string; value: number; n: number }[];
-  funnel: { label: string; value: number; n: number }[];
+  strengths: RankedField[];
+  opportunities: RankedField[];
+  funnel: { label: string; value: number; n: number; present: number; coded: number }[];
   iscByYear: { year: number; isc: number; n: number }[];
   bySeries: { series: string; n: number; orthodoxy: number | null; orthopraxy: number | null }[];
-  doctrines: { label: string; avg: number; n: number; central: number }[];
+  doctrines: { label: string; avg: number; n: number; present: number; coded: number; central: number }[];
   reliability: { axis: string; exact: number; adjacent: number; n: number }[] | null;
 }
 
@@ -46,11 +77,15 @@ export async function buildReportData(preliminary: boolean): Promise<ReportData>
   });
 
   // Forças/oportunidades: campos específicos (não agregados), com n mínimo.
+  // A média agora é família-consciente (mean_present): 0=ausente fica FORA da
+  // média — presença e intensidade são reportadas separadamente.
   // G3 — score baixo NÃO vira oportunidade automaticamente:
   //  · família RISK fica fora (risco 0 é resultado POSITIVO);
   //  · campos condicionais de crítica ficam fora (null-dominantes por design);
   //  · oportunidade exige RECORRÊNCIA no corpus (n mínimo mais alto) — ausência
-  //    em poucas pregações não é lacuna do corpus.
+  //    em poucas pregações não é lacuna do corpus. Com mean_present, o sinal de
+  //    oportunidade é PRESENÇA BAIXA (tema raramente presente entre as avaliadas),
+  //    não média baixa — só para famílias de presença/aplicabilidade.
   const CRITIQUE_CONDITIONAL = new Set([
     "contextualCritiqueIntensityScore",
     "biblicalGroundingOfCritiqueScore",
@@ -58,24 +93,33 @@ export async function buildReportData(preliminary: boolean): Promise<ReportData>
     "activationAfterCritiqueScore",
   ]);
   const specific = SCORE_FIELDS.filter((f) => !AGGREGATE_FIELDS.has(f.field));
-  const ranked = specific
-    .filter((f) => f.family !== "risk" && !CRITIQUE_CONDITIONAL.has(f.field))
-    .map((f) => {
-      const { value, n } = average(rows, f.field);
-      return { label: f.label, value: Number(value.toFixed(2)), n };
-    })
+  const eligible = specific.filter((f) => f.family !== "risk" && !CRITIQUE_CONDITIONAL.has(f.field));
+  const rankedAll: (RankedField & { presenceBased: boolean })[] = eligible.map((f) => {
+    const a = average(rows, f.field);
+    return {
+      label: f.label,
+      value: Number(a.value.toFixed(2)),
+      n: a.n,
+      present: a.presentCount,
+      coded: a.codedCount,
+      presenceBased: a.family === "presence" || a.family === "applicability",
+    };
+  });
+  const strengths = rankedAll
     .filter((r) => r.n >= Math.min(3, rows.length) && r.n > 0)
-    .sort((a, b) => b.value - a.value);
-  const strengths = ranked.slice(0, 6);
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 6)
+    .map(({ presenceBased: _p, ...r }) => r);
   const minRecurrence = Math.min(Math.max(3, Math.ceil(rows.length * 0.3)), rows.length);
-  const opportunities = [...ranked]
-    .filter((r) => r.n >= minRecurrence)
-    .reverse()
-    .slice(0, 6);
+  const opportunities = rankedAll
+    .filter((r) => r.presenceBased && r.coded >= minRecurrence)
+    .sort((a, b) => a.present / a.coded - b.present / b.coded || a.value - b.value)
+    .slice(0, 6)
+    .map(({ presenceBased: _p, ...r }) => r);
 
   const funnel = MATURITY_FUNNEL.map(({ label, field }) => {
-    const { value, n } = average(rows, field);
-    return { label, value: Number(value.toFixed(2)), n };
+    const a = average(rows, field);
+    return { label, value: Number(a.value.toFixed(2)), n: a.n, present: a.presentCount, coded: a.codedCount };
   });
 
   const iscMap = new Map<number, { sum: number; n: number }>();
@@ -117,15 +161,15 @@ export async function buildReportData(preliminary: boolean): Promise<ReportData>
   );
   const doctrines = doctrineFields
     .map((f) => {
-      const { value, n } = average(rows, f.field);
+      const a = average(rows, f.field);
       const central = rows.filter((r) => {
         const s = (r.scores as unknown as Record<string, number | null>)[f.field];
         return s !== null && s !== undefined && s >= 4;
       }).length;
-      return { label: f.label, avg: Number(value.toFixed(2)), n, central };
+      return { label: f.label, avg: Number(a.value.toFixed(2)), n: a.n, present: a.presentCount, coded: a.codedCount, central };
     })
-    .filter((r) => r.n > 0)
-    .sort((a, b) => b.avg - a.avg);
+    .filter((r) => r.coded > 0)
+    .sort((a, b) => b.present / b.coded - a.present / a.coded || b.avg - a.avg);
 
   // Confiabilidade IA×revisor: revisadas com snapshot, comparação por eixo
   const reviewedWithSnapshot = await prisma.sermonAnalysis.findMany({
@@ -168,8 +212,7 @@ export async function buildReportData(preliminary: boolean): Promise<ReportData>
 
   // G1 — cobertura honesta: piloto (1–9 revisadas) · preliminar (10–49) ·
   // parcial (50+ mas corpus incompleto) · final (100% revisado).
-  const coverage: ReportData["coverage"] =
-    reviewed >= sermons && sermons > 0 ? "final" : reviewed >= 50 ? "parcial" : reviewed >= 10 ? "preliminar" : "piloto";
+  const coverage = coverageLevel(reviewed, sermons);
 
   return {
     generatedAt: new Date().toISOString().slice(0, 16).replace("T", " "),
@@ -177,6 +220,7 @@ export async function buildReportData(preliminary: boolean): Promise<ReportData>
     coverage,
     reliabilityStatus,
     totals: { sermons, coded, reviewed, used: rows.length },
+    pipeline: pipelineBreakdown(rows),
     axes,
     strengths,
     opportunities,
@@ -198,13 +242,6 @@ const LIMITATIONS = `## Limitações declaradas (fixas)
 - Codificação por IA revisada por humano — não é juízo pastoral automático;
 - Codebook versão 1.`;
 
-const COVERAGE_LABELS: Record<ReportData["coverage"], string> = {
-  piloto: "PILOTO (1–9 pregações revisadas)",
-  preliminar: "PRELIMINAR (10–49 revisadas)",
-  parcial: "PARCIAL (corpus incompleto)",
-  final: "FINAL (100% do corpus revisado)",
-};
-
 export function buildMarkdown(d: ReportData): string {
   const denom = `${d.totals.used} pregações ${d.mode === "final" ? "revisadas" : "codificadas (PRELIMINAR)"} de ${d.totals.sermons}`;
   // G1 — o rótulo de cobertura manda: "final" só com o corpus inteiro revisado.
@@ -220,6 +257,7 @@ export function buildMarkdown(d: ReportData): string {
     `# Resumo Executivo — Dashboard de Saúde Teológica e Formação Pastoral`,
     ``,
     `**A Casa da Rocha** · gerado em ${d.generatedAt} · cobertura: **${COVERAGE_LABELS[d.coverage]}** · base: ${denom} (${d.totals.reviewed} revisadas · ${d.totals.coded} aguardando revisão)`,
+    `Pipeline de codificação: ${[d.pipeline.v3 > 0 ? `v3 multi-etapas ×${d.pipeline.v3}` : null, d.pipeline.v1 > 0 ? `v1 chamada única ×${d.pipeline.v1}` : null, d.pipeline.other > 0 ? `outras versões ×${d.pipeline.other}` : null].filter(Boolean).join(" · ") || "—"}${d.pipeline.mixed ? " — **CORPUS MISTO**: versões usam prompts/réguas diferentes; compare com cautela" : ""}.`,
     coverageWarning,
     modeWarning,
     `> Linguagem metodológica: este relatório descreve **ênfases observadas** e **hipóteses de oportunidade formativa**. Não julga intenção, não acusa e não conclui além dos dados. Toda recomendação é **trilha complementar**, nunca mudança do púlpito.`,
@@ -230,25 +268,30 @@ export function buildMarkdown(d: ReportData): string {
     `|---|---|---|`,
     ...d.axes.map((a) => `| ${a.axis} | ${a.n > 0 ? a.value.toFixed(2) : "—"} | ${a.n} |`),
     ``,
+    `_Eixos agregados (ortodoxia, ortopraxia, espiritualidade, saúde pastoral, saúde bíblica) usam o holístico da IA; eixos temáticos usam a média entre pregações onde o tema está presente (n = presenças). Ausência do tema não entra na média._`,
+    ``,
     `## Principais forças observadas`,
     ``,
-    ...d.strengths.map((s, i) => `${i + 1}. **${s.label}** — média ${s.value.toFixed(2)} (n=${s.n})`),
+    ...d.strengths.map(
+      (s, i) => `${i + 1}. **${s.label}** — média entre presentes ${s.value.toFixed(2)} (presente em ${s.present} de ${s.coded} avaliadas)`
+    ),
     ``,
     `## Oportunidades de formação (hipóteses a validar)`,
     ``,
     ...(d.opportunities.length > 0
       ? d.opportunities.map(
-          (s, i) => `${i + 1}. **${s.label}** — média ${s.value.toFixed(2)} (n=${s.n}) — HIPÓTESE candidata a trilha complementar`
+          (s, i) =>
+            `${i + 1}. **${s.label}** — presença baixa nos dados codificados: presente em ${s.present} de ${s.coded} avaliadas${s.n > 0 ? ` (média entre presentes ${s.value.toFixed(2)})` : ""} — HIPÓTESE candidata a trilha complementar`
         )
       : [`_Amostra ainda insuficiente para hipóteses recorrentes de oportunidade._`]),
     ``,
-    `_Regras: campos de RISCO ficam fora desta lista (risco baixo é resultado positivo, não lacuna); campos condicionais de crítica são avaliados à parte; só entram temas com recorrência mínima no corpus — ausência em poucas pregações não é lacuna. Tema não pertinente a uma mensagem não é deficiência dela._`,
+    `_Regras: campos de RISCO ficam fora desta lista (risco baixo é resultado positivo, não lacuna); campos condicionais de crítica são avaliados à parte; só entram temas com recorrência mínima no corpus — ausência em poucas pregações não é lacuna. O sinal de oportunidade é presença baixa (o tema raramente aparece), não média baixa: a média é calculada só entre pregações onde o tema está presente (0 = ausente fica fora). Tema não pertinente a uma mensagem não é deficiência dela._`,
     ``,
     `## Funil de maturidade (Eixo 8)`,
     ``,
-    `| Estágio | Média | n |`,
+    `| Estágio | Média entre presentes | Presente em |`,
     `|---|---|---|`,
-    ...d.funnel.map((f) => `| ${f.label} | ${f.value.toFixed(2)} | ${f.n} |`),
+    ...d.funnel.map((f) => `| ${f.label} | ${f.n > 0 ? f.value.toFixed(2) : "—"} | ${f.present} de ${f.coded} |`),
     ``,
     `## Sinalizador lexical de crítica religiosa por ano (métrica lexical)`,
     ``,
@@ -258,13 +301,13 @@ export function buildMarkdown(d: ReportData): string {
     ``,
     `_Sinal = menções de crítica ao sistema / menções do Evangelho × 100. Vocabulário lexical preliminar — não mede intenção, tom nem fundamentação._`,
     ``,
-    `## Doutrinas (Eixo 2 — média e centralidade)`,
+    `## Doutrinas (Eixo 2 — presença, média e centralidade)`,
     ``,
-    `| Doutrina | Média | Central (score ≥4) | n |`,
+    `| Doutrina | Presente em | Média entre presentes | Central (score ≥4) |`,
     `|---|---|---|---|`,
-    ...d.doctrines.map((r) => `| ${r.label} | ${r.avg.toFixed(2)} | ${r.central} | ${r.n} |`),
+    ...d.doctrines.map((r) => `| ${r.label} | ${r.present} de ${r.coded} | ${r.n > 0 ? r.avg.toFixed(2) : "—"} | ${r.central} |`),
     ``,
-    `_Centralidade = nº de pregações onde a doutrina é eixo forte/central, sempre com evidência textual._`,
+    `_Presença, centralidade e densidade são medidas separadas (METHODOLOGY §1): "presente em" conta pregações com score ≥1; a média é calculada só entre elas (ausência não rebaixa média); centralidade = nº de pregações onde a doutrina é eixo forte/central, sempre com evidência textual._`,
     ``,
     `## Por série (ortodoxia × ortopraxia médias)`,
     ``,

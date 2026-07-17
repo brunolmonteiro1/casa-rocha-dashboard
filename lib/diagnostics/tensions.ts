@@ -4,6 +4,7 @@
 // números prontos — nunca os inventa.
 
 import { average, type CodedSermon } from "@/lib/aggregates";
+import { familyOf } from "@/lib/coding/score-fields";
 import { TENSION_DEFS, TENSIONS_CONFIG_VERSION, type TensionDef } from "./tensions-config";
 
 export interface TensionResult {
@@ -27,8 +28,11 @@ export interface TensionResult {
 }
 
 function sideAverage(rows: CodedSermon[], fields: string[]): { value: number | null; n: number } {
-  // Média das médias de campo (cada campo ignora null); n = mínimo de cobertura entre campos.
-  const perField = fields.map((f) => average(rows, f));
+  // Média das médias de campo; n = mínimo de cobertura entre campos. Cada média de
+  // campo respeita a família (mean_present para presença/aplicabilidade — 0=ausente
+  // fica fora; mean_nonnull para qualidade/agregado). Campos de RISCO nunca compõem
+  // um lado (exclude_from_averages) — guarda defensiva caso a config mude.
+  const perField = fields.filter((f) => familyOf(f) !== "risk").map((f) => average(rows, f));
   const withData = perField.filter((r) => r.n > 0);
   if (withData.length === 0) return { value: null, n: 0 };
   const value = withData.reduce((a, r) => a + r.value, 0) / withData.length;
