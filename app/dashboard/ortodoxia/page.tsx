@@ -1,6 +1,7 @@
 import { Card } from "@/components/Card";
 import CodedBanner from "@/components/CodedBanner";
-import { average, getCodedScores } from "@/lib/aggregates";
+import PipelineVersionBadge from "@/components/PipelineVersionBadge";
+import { average, getCodedScores, pipelineBreakdown } from "@/lib/aggregates";
 import { SCORE_FIELDS } from "@/lib/coding/score-fields";
 import { prisma } from "@/lib/db";
 
@@ -33,20 +34,23 @@ export default async function OrtodoxiaPage({
     prisma.sermonAnalysis.count({ where: { analysisStatus: "reviewed" } }),
   ]);
 
-  // Ranking de doutrinas: média + centralidade (score >= 4)
+  // Ranking de doutrinas: presença (score ≥1) separada da média entre presentes
+  // + centralidade (score ≥ 4). Ausência do tema não rebaixa a média.
   const ranking = DOCTRINE_FIELDS.map((f) => {
-    const { value, n } = average(rows, f.field);
+    const a = average(rows, f.field);
     const central = rows.filter((r) => {
       const s = (r.scores as unknown as Record<string, number | null>)[f.field];
       return s !== null && s !== undefined && s >= 4;
     }).length;
-    return { field: f.field, label: f.label, avg: value, n, central };
+    return { field: f.field, label: f.label, avg: a.value, n: a.n, present: a.presentCount, coded: a.codedCount, central };
   })
-    .filter((r) => r.n > 0)
-    .sort((a, b) => b.avg - a.avg);
-  const maxAvg = Math.max(0.1, ...ranking.map((r) => r.avg));
+    .filter((r) => r.coded > 0)
+    .sort((a, b) => b.present / b.coded - a.present / a.coded || b.avg - a.avg);
+  const maxShare = Math.max(0.01, ...ranking.map((r) => (r.coded > 0 ? r.present / r.coded : 0)));
+  const breakdown = pipelineBreakdown(rows);
 
-  // Heatmap doutrina × ano (média por ano)
+  // Heatmap doutrina × ano — média entre presentes (score ≥1) por ano; ausência
+  // do tema no ano vira célula vazia, nunca média rebaixada.
   const years = [...new Set(rows.map((r) => r.year).filter((y): y is number => y !== null))].sort();
   const cell = new Map<string, { sum: number; n: number }>();
   for (const r of rows) {
@@ -54,7 +58,7 @@ export default async function OrtodoxiaPage({
     const s = r.scores as unknown as Record<string, number | null>;
     for (const f of DOCTRINE_FIELDS) {
       const v = s[f.field];
-      if (v === null || v === undefined) continue;
+      if (v === null || v === undefined || v < 1) continue;
       const key = `${f.field}|${r.year}`;
       const acc = cell.get(key) ?? { sum: 0, n: 0 };
       acc.sum += v;
@@ -81,24 +85,27 @@ export default async function OrtodoxiaPage({
     <div className="space-y-5">
       <div className="flex items-baseline justify-between flex-wrap gap-2">
         <h1 className="text-xl font-semibold tracking-tight">Ortodoxia — análise doutrinária</h1>
-        <CodedBanner coded={codedCount} reviewed={reviewedCount} total={total} onlyReviewed={onlyReviewed} />
+        <div className="flex items-center gap-2 flex-wrap">
+          <PipelineVersionBadge breakdown={breakdown} />
+          <CodedBanner coded={codedCount} reviewed={reviewedCount} total={total} onlyReviewed={onlyReviewed} />
+        </div>
       </div>
 
       {rows.length > 0 && (
         <>
           <Card
-            title="Ranking de doutrinas (score médio 0–5 · centralidade = pregações com score ≥ 4)"
-            footnote="Mede a ênfase doutrinária média nas pregações codificadas — não é nota de correção teológica."
+            title="Ranking de doutrinas — presença no corpus · média entre presentes · centralidade (score ≥ 4)"
+            footnote="Presença, centralidade e densidade são medidas separadas (METHODOLOGY §1). A barra é a fração de pregações onde a doutrina aparece (score ≥1); a média é calculada só entre elas — ausência do tema não rebaixa média. Não é nota de correção teológica."
           >
             <ul className="space-y-2">
               {ranking.map((r) => (
                 <li key={r.field} className="flex items-center gap-3 text-sm">
                   <span className="w-64 shrink-0">{r.label}</span>
                   <div className="flex-1 h-4 rounded bg-background overflow-hidden">
-                    <div className="h-full rounded" style={{ width: `${(r.avg / maxAvg) * 100}%`, background: "var(--series-1)" }} />
+                    <div className="h-full rounded" style={{ width: `${(r.present / r.coded / maxShare) * 100}%`, background: "var(--series-1)" }} />
                   </div>
-                  <span className="w-32 text-right text-secondary tabular-nums text-xs">
-                    {r.avg.toFixed(2)} · central em {r.central} <span className="text-muted">(n={r.n})</span>
+                  <span className="w-64 text-right text-secondary tabular-nums text-xs">
+                    presente em {r.present} de {r.coded} · média {r.n > 0 ? r.avg.toFixed(2) : "—"} · central em {r.central}
                   </span>
                 </li>
               ))}
@@ -106,7 +113,7 @@ export default async function OrtodoxiaPage({
           </Card>
 
           {years.length > 1 && (
-            <Card title="Heatmap doutrina × ano (score médio)" footnote="Célula mais escura = ênfase média maior naquele ano.">
+            <Card title="Heatmap doutrina × ano (média entre presentes)" footnote="Célula mais escura = ênfase média maior naquele ano, calculada só entre pregações onde a doutrina aparece (n no tooltip). Célula vazia = doutrina não identificada nas pregações codificadas do ano.">
               <div className="overflow-x-auto">
                 <table className="text-sm border-separate" style={{ borderSpacing: 2 }}>
                   <thead>

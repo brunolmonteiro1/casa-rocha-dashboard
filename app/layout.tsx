@@ -15,6 +15,7 @@ const NAV = [
   { href: "/dashboard/temas", label: "Temas" },
   { href: "/dashboard/series", label: "Séries" },
   { href: "/dashboard/ortodoxia", label: "Ortodoxia" },
+  { href: "/dashboard/homiletica", label: "Homilética" },
   { href: "/dashboard/equilibrio", label: "Equilíbrio" },
   { href: "/dashboard/pastoral", label: "Pastoral" },
   { href: "/dashboard/benchmark", label: "Benchmark" },

@@ -303,7 +303,8 @@ export default async function SermonPage({ params }: { params: Promise<{ id: str
       )}
 
       {sermon.attempts.length > 0 && (
-        <Card title="Histórico de tentativas de IA" footnote="Toda tentativa fica registrada e não é sobrescrita (auditoria). Clique para ver a resposta completa.">
+        // âncora usada pela página de Evidências para chegar ao histórico do run
+        <Card id="historico" title="Histórico de tentativas de IA" footnote="Toda tentativa fica registrada e não é sobrescrita (auditoria). Clique para ver a resposta completa.">
           <ul className="text-sm space-y-1">
             {sermon.attempts.map((at) => (
               <li key={at.id} className="flex items-center gap-2 border-b border-hairline last:border-0 py-1">

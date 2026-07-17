@@ -107,7 +107,7 @@ export default async function SeriesPage({
           title={`Comparador: ${selected.join(" × ")}`}
           footnote={
             hasCoded
-              ? `Radar sobre pregações codificadas por série: ${codedCounts.map((s) => `${s.name} (n=${s.n})`).join(" · ")}. Série sem codificação aparece vazia.`
+              ? `Radar sobre pregações codificadas por série: ${codedCounts.map((s) => `${s.name} (n=${s.n})`).join(" · ")}. Eixos agregados usam o holístico da IA; eixos temáticos usam a média entre pregações onde o tema aparece (ausência não rebaixa a média). Série sem codificação aparece vazia.`
               : "Nenhuma das séries selecionadas tem pregações codificadas ainda — o radar se popula conforme a codificação avança (página Codificação)."
           }
         >

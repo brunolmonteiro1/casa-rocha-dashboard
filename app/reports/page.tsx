@@ -1,7 +1,8 @@
 import Link from "next/link";
 import Badge from "@/components/Badge";
 import { Card } from "@/components/Card";
-import { buildReportData } from "@/lib/report";
+import PipelineVersionBadge from "@/components/PipelineVersionBadge";
+import { buildReportData, COVERAGE_LABELS } from "@/lib/report";
 
 export const dynamic = "force-dynamic";
 
@@ -73,47 +74,55 @@ export default async function ReportsPage({
             ))}
           </div>
 
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span>cobertura: <strong>{COVERAGE_LABELS[d.coverage]}</strong></span>
+            <PipelineVersionBadge breakdown={d.pipeline} />
+          </div>
+
           <div className="grid md:grid-cols-2 gap-4">
-            <Card title="Principais forças observadas">
+            <Card title="Principais forças observadas" footnote="Média calculada só entre pregações onde o tema aparece; presença reportada ao lado.">
               <ol className="text-sm space-y-1 list-decimal list-inside">
                 {d.strengths.map((s) => (
                   <li key={s.label}>
                     {s.label} — <strong className="tabular-nums">{s.value.toFixed(2)}</strong>{" "}
-                    <span className="text-muted text-xs">(n={s.n})</span>
+                    <span className="text-muted text-xs">(presente em {s.present} de {s.coded})</span>
                   </li>
                 ))}
               </ol>
             </Card>
-            <Card title="Oportunidades de formação (hipóteses a validar)" footnote="Candidatas a trilha complementar — grupos, cursos, discipulado. Nunca 'o púlpito deve mudar'.">
+            <Card title="Oportunidades de formação (hipóteses a validar)" footnote="Sinal = presença baixa recorrente nos dados codificados (não média baixa). Candidatas a trilha complementar — grupos, cursos, discipulado. Nunca 'o púlpito deve mudar'.">
               <ol className="text-sm space-y-1 list-decimal list-inside">
                 {d.opportunities.map((s) => (
                   <li key={s.label}>
-                    {s.label} — <strong className="tabular-nums">{s.value.toFixed(2)}</strong>{" "}
-                    <span className="text-muted text-xs">(n={s.n})</span>
+                    {s.label} — <strong className="tabular-nums">presente em {s.present} de {s.coded}</strong>{" "}
+                    {s.n > 0 && <span className="text-muted text-xs">(média entre presentes {s.value.toFixed(2)})</span>}
                   </li>
                 ))}
+                {d.opportunities.length === 0 && (
+                  <li className="list-none text-muted text-xs">Amostra ainda insuficiente para hipóteses recorrentes.</li>
+                )}
               </ol>
             </Card>
           </div>
 
-          <Card title="Doutrinas (Eixo 2 — média e centralidade)" footnote="Centralidade = pregações onde a doutrina é eixo forte/central (score ≥4, com evidência).">
+          <Card title="Doutrinas (Eixo 2 — presença, média e centralidade)" footnote="Presença = pregações com score ≥1; média calculada só entre elas (ausência não rebaixa média); centralidade = pregações onde a doutrina é eixo forte/central (score ≥4, com evidência).">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs text-muted border-b border-hairline">
                     <th className="py-2 pr-3 font-medium">Doutrina</th>
-                    <th className="py-2 pr-3 font-medium">Média</th>
-                    <th className="py-2 pr-3 font-medium">Central em</th>
-                    <th className="py-2 font-medium">n</th>
+                    <th className="py-2 pr-3 font-medium">Presente em</th>
+                    <th className="py-2 pr-3 font-medium">Média entre presentes</th>
+                    <th className="py-2 font-medium">Central em</th>
                   </tr>
                 </thead>
                 <tbody>
                   {d.doctrines.map((r) => (
                     <tr key={r.label} className="border-b border-hairline last:border-0">
                       <td className="py-1.5 pr-3">{r.label}</td>
-                      <td className="py-1.5 pr-3 tabular-nums">{r.avg.toFixed(2)}</td>
-                      <td className="py-1.5 pr-3 tabular-nums">{r.central}</td>
-                      <td className="py-1.5 tabular-nums">{r.n}</td>
+                      <td className="py-1.5 pr-3 tabular-nums">{r.present} de {r.coded}</td>
+                      <td className="py-1.5 pr-3 tabular-nums">{r.n > 0 ? r.avg.toFixed(2) : "—"}</td>
+                      <td className="py-1.5 tabular-nums">{r.central}</td>
                     </tr>
                   ))}
                 </tbody>

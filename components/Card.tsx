@@ -2,13 +2,15 @@ export function Card({
   title,
   children,
   footnote,
+  id,
 }: {
   title?: string;
   children: React.ReactNode;
   footnote?: string;
+  id?: string;
 }) {
   return (
-    <section className="rounded-xl border border-hairline bg-surface p-4">
+    <section id={id} className="rounded-xl border border-hairline bg-surface p-4">
       {title && <h2 className="text-sm font-medium text-secondary mb-3">{title}</h2>}
       {children}
       {footnote && <p className="mt-2 text-[11px] text-muted">{footnote}</p>}

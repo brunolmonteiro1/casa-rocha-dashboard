@@ -68,7 +68,14 @@ export const FAMILY_SEMANTICS: Record<
   },
 };
 
-const FAMILY_OF = () => new Map(SCORE_FIELDS.map((f) => [f.field, f.family]));
+// Inclui também os campos de qualidade da Etapa B (INTERPRETATION_QUALITY_FIELDS):
+// ficam fora de SCORE_FIELDS (não vazam no prompt v1), mas as agregações precisam
+// saber que são família QUALITY (null ≠ 0; mean_nonnull).
+const FAMILY_OF = () =>
+  new Map<string, ScoreFamily>([
+    ...SCORE_FIELDS.map((f) => [f.field, f.family] as const),
+    ...INTERPRETATION_QUALITY_FIELDS.map((f) => [f.field, f.family] as const),
+  ]);
 let familyCache: Map<string, ScoreFamily> | null = null;
 export function familyOf(field: string): ScoreFamily {
   if (!familyCache) familyCache = FAMILY_OF();

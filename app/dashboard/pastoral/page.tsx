@@ -1,7 +1,8 @@
 import { Card } from "@/components/Card";
 import CodedBanner from "@/components/CodedBanner";
 import QuadrantScatter from "@/components/charts/QuadrantScatter";
-import { average, getCodedScores, MATURITY_FUNNEL } from "@/lib/aggregates";
+import PipelineVersionBadge from "@/components/PipelineVersionBadge";
+import { average, getCodedScores, pipelineBreakdown, MATURITY_FUNNEL } from "@/lib/aggregates";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -22,10 +23,11 @@ export default async function PastoralPage({
   ]);
 
   const funnel = MATURITY_FUNNEL.map(({ label, field }) => {
-    const { value, n } = average(rows, field);
-    return { label, value, n };
+    const a = average(rows, field);
+    return { label, value: a.value, n: a.n, present: a.presentCount, coded: a.codedCount };
   });
   const maxVal = Math.max(0.1, ...funnel.map((f) => f.value));
+  const breakdown = pipelineBreakdown(rows);
 
   const deconRecon = rows
     .map((r) => {
@@ -63,14 +65,17 @@ export default async function PastoralPage({
     <div className="space-y-5">
       <div className="flex items-baseline justify-between flex-wrap gap-2">
         <h1 className="text-xl font-semibold tracking-tight">Saúde pastoral: cura, desconstrução e envio</h1>
-        <CodedBanner coded={codedCount} reviewed={reviewedCount} total={total} onlyReviewed={onlyReviewed} />
+        <div className="flex items-center gap-2 flex-wrap">
+          <PipelineVersionBadge breakdown={breakdown} />
+          <CodedBanner coded={codedCount} reviewed={reviewedCount} total={total} onlyReviewed={onlyReviewed} />
+        </div>
       </div>
 
       {rows.length > 0 && (
         <>
           <Card
-            title="Funil de maturidade — score médio por estágio (0–5)"
-            footnote="Hipótese central do projeto: estágios iniciais (acolhimento/desconstrução) fortes e finais (envio/corresponsabilidade) mais fracos? Só afirmável sobre dados revisados. Denominador ao lado de cada barra."
+            title="Funil de maturidade — média entre presentes × presença por estágio"
+            footnote="Hipótese central do projeto: estágios iniciais (acolhimento/desconstrução) fortes e finais (envio/corresponsabilidade) mais fracos? Só afirmável sobre dados revisados. A barra é a média SÓ entre pregações onde o estágio aparece (0 = ausente fica fora); a presença é reportada ao lado — os dois sinais se leem juntos."
           >
             <ul className="space-y-2">
               {funnel.map((f) => (
@@ -82,8 +87,9 @@ export default async function PastoralPage({
                       style={{ width: `${(f.value / maxVal) * 100}%`, background: "var(--series-1)" }}
                     />
                   </div>
-                  <span className="w-24 text-right text-secondary tabular-nums">
-                    {f.value.toFixed(2)} <span className="text-muted text-xs">(n={f.n})</span>
+                  <span className="w-44 text-right text-secondary tabular-nums">
+                    {f.n > 0 ? f.value.toFixed(2) : "—"}{" "}
+                    <span className="text-muted text-xs">(presente em {f.present} de {f.coded})</span>
                   </span>
                 </li>
               ))}
@@ -92,18 +98,18 @@ export default async function PastoralPage({
 
           <Card
             title="Diaconia orgânica × ação institucional estruturada"
-            footnote="A dor '1.500 vs 50': o serviço é ensinado como identidade orgânica (ser servo) mas raramente como estrutura (projetos, escalas, trilhas)? Gap positivo = orgânico maior que institucional."
+            footnote="A dor '1.500 vs 50': o serviço é ensinado como identidade orgânica (ser servo) mas raramente como estrutura (projetos, escalas, trilhas)? Gap positivo = orgânico maior que institucional. Médias calculadas só entre pregações onde cada lado aparece; a presença aparece embaixo de cada número."
           >
             <div className="grid grid-cols-3 gap-4 text-center">
               <div className="rounded-xl border border-hairline bg-background p-4">
                 <div className="text-3xl font-semibold tabular-nums">{organic.n ? organic.value.toFixed(2) : "—"}</div>
                 <div className="text-xs text-secondary mt-1">diaconia orgânica</div>
-                <div className="text-[11px] text-muted">n={organic.n}</div>
+                <div className="text-[11px] text-muted">presente em {organic.presentCount} de {organic.codedCount}</div>
               </div>
               <div className="rounded-xl border border-hairline bg-background p-4">
                 <div className="text-3xl font-semibold tabular-nums">{institutional.n ? institutional.value.toFixed(2) : "—"}</div>
                 <div className="text-xs text-secondary mt-1">ação institucional</div>
-                <div className="text-[11px] text-muted">n={institutional.n}</div>
+                <div className="text-[11px] text-muted">presente em {institutional.presentCount} de {institutional.codedCount}</div>
               </div>
               <div className="rounded-xl border border-hairline bg-background p-4">
                 <div className="text-3xl font-semibold tabular-nums">{diaconalGap != null ? (diaconalGap > 0 ? "+" : "") + diaconalGap.toFixed(2) : "—"}</div>
